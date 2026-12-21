@@ -6,6 +6,7 @@ import { ChangePassword, Login } from '@/auth/Login';
 import { auth, useSession } from '@/auth/store';
 import { isKioskAccount } from '@/constants/permissions';
 import { GROUPS, mayOpen, SCREENS } from '@/screens';
+import { Avatar, GroupIcon, Logo } from '@/ui/brand';
 
 export function App() {
   const user = useSession();
@@ -54,13 +55,17 @@ function Shell() {
 
   return (
     <div className="shell">
+      <div className={`backdrop ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)} />
       <aside className={menuOpen ? 'open' : ''}>
-        <strong className="brand">Vinit Workforce</strong>
+        <div className="brand-block">
+          <Logo height={46} />
+          <span className="tag">Attendance &amp; Staff</span>
+        </div>
         {GROUPS.map((g) => {
           const items = open.filter((s) => s.group === g);
           return items.length ? (
             <nav key={g}>
-              <h3>{g}</h3>
+              <h3><GroupIcon group={g} />{g}</h3>
               {items.map((s) => <NavLink key={s.path} to={s.path} end>{s.label}</NavLink>)}
             </nav>
           ) : null;
@@ -68,8 +73,11 @@ function Shell() {
       </aside>
       <main>
         <div className="top">
-          <button className="menu" onClick={() => setMenuOpen((v) => !v)}>Menu</button>
-          <span className="muted">{user.fullName} · {user.roleName}</span>
+          <button className="menu" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>☰ Menu</button>
+          <div className="who">
+            <Avatar name={user.fullName} />
+            <span><b>{user.fullName}</b><small>{user.roleName}</small></span>
+          </div>
           <div className="row">
             {user.branches.length > 1 && (
               <select aria-label="Working branch" value={auth.workingBranch() ?? ''} onChange={(e) => (auth.setWorkingBranch(e.target.value), location.reload())}>

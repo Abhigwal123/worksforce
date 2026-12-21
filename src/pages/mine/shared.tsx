@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { today } from '@/ui';
+import { Chip, toneOf } from '@/ui/brand';
 
 export const rupees = (paise: number | null | undefined) =>
   paise === null || paise === undefined ? '—' : (paise / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
@@ -9,6 +10,9 @@ export const words = (code: string | null | undefined) =>
   code ? code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ') : '—';
 
 export const hhmm = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+
+/** A coloured pill for a status code such as PRESENT or HALF_DAY. */
+export const StatusChip = ({ code }: { code: string | null | undefined }) => <Chip tone={toneOf(code)}>{words(code)}</Chip>;
 
 export const duration = (min: number | null | undefined) => (min === null || min === undefined ? '—' : `${Math.floor(min / 60)}h ${min % 60}m`);
 
@@ -22,9 +26,20 @@ export function MonthPicker({ month, onChange, max = today().slice(0, 7) }: { mo
   return <input type="month" aria-label="Month" value={month} max={max || undefined} onChange={(e) => e.target.value && onChange(e.target.value)} />;
 }
 
+/** Colour stripe by what the card counts, so a row of cards reads at a glance. */
+const cardTone = (label: string) => {
+  const l = label.toLowerCase();
+  if (/^(present|approved)/.test(l)) return 'good';
+  if (/half|pending|not marked|late/.test(l)) return 'warn';
+  if (/absent|fine|reject/.test(l)) return 'bad';
+  if (/leave/.test(l)) return 'info';
+  if (/week off|holiday/.test(l)) return 'violet';
+  return '';
+};
+
 export function Card({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="card">
+    <div className={`card ${cardTone(label)}`}>
       <span className="muted">{label}</span>
       <b>{value}</b>
     </div>

@@ -9,7 +9,8 @@ import { useCan, useSession } from '@/auth/store';
 import { hasOwnRecord, isTeamOnly } from '@/constants/permissions';
 import type { NotificationItem } from '@/types/engagementFeed';
 import { fmt, Load, Page, Pager, Table, today, useAction } from '@/ui';
-import { Card, hhmm, words } from './shared';
+import { Card, hhmm, StatusChip, words } from './shared';
+import { Clock, greeting } from './hero';
 
 function TeamToday() {
   const q = useQuery({ queryKey: ['attendance', 'summary', today()], queryFn: () => attendanceApi.summary(today()) });
@@ -45,23 +46,28 @@ function TeamToday() {
 }
 
 function MyToday() {
+  const user = useSession()!;
   const q = useQuery({ queryKey: ['attendance', 'me', 'today', today()], queryFn: () => attendanceApi.myAttendance({ from: today(), to: today() }) });
+  const row = q.data?.content.find((r) => r.workDate === today());
   return (
     <>
-      <h2>My day</h2>
-      <Load q={q}>
-        {(d) => {
-          const row = d.content.find((r) => r.workDate === today());
-          return (
-            <div className="cards">
-              <Card label="Status" value={row ? words(row.dayStatus) : 'Not marked'} />
-              <Card label="First in" value={hhmm(row?.firstIn)} />
-              <Card label="Last out" value={hhmm(row?.lastOut)} />
-            </div>
-          );
-        }}
-      </Load>
-      <p><Link to="/my-attendance">Punch and history</Link></p>
+      <div className="hero">
+        <div>
+          <p>{greeting()},</p>
+          <h2>{user.fullName}</h2>
+          <div className="meta">
+            <div><small>Status</small><b>{q.data ? (row ? <StatusChip code={row.dayStatus} /> : 'Not marked') : '…'}</b></div>
+            <div><small>First in</small><b>{hhmm(row?.firstIn)}</b></div>
+            <div><small>Last out</small><b>{hhmm(row?.lastOut)}</b></div>
+          </div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div className="clock"><Clock /></div>
+          <p>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <Link to="/my-attendance">Punch and history →</Link>
+        </div>
+      </div>
+      {q.error && <p className="error">{String((q.error as Error).message)}</p>}
     </>
   );
 }

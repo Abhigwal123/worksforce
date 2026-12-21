@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/api/client';
+import { Spinner } from '@/ui/brand';
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const today = () => new Date().toLocaleDateString('en-CA');
@@ -29,7 +30,7 @@ export function Load<T>({ q, children }: { q: { data: T | undefined; error: unkn
         {errorText(q.error)} <button onClick={() => q.refetch()}>Retry</button>
       </p>
     );
-  return <p className="muted">Loading…</p>;
+  return <Spinner />;
 }
 
 export type Column<T> = { head: string; cell: (row: T) => ReactNode };

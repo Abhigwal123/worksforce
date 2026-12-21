@@ -6,7 +6,8 @@ import { auth, useCan, useSession } from '@/auth/store';
 import { isTeamOnly } from '@/constants/permissions';
 import type { AttendanceDay, BreakReason, Correction, CorrectionInput, PunchResult, WeekOffSelection } from '@/types/attendance';
 import { errorText, fmt, FormDialog, Load, Page, Pager, Table, thisMonth, today, useAction } from '@/ui';
-import { Card, Dialog, duration, hhmm, MonthPicker, monthRange, rupees, useCamera, words } from './shared';
+import { Card, Dialog, duration, hhmm, MonthPicker, monthRange, rupees, StatusChip, useCamera, words } from './shared';
+import { Clock, greeting } from './hero';
 
 const BREAKS: [BreakReason, string][] = [['LUNCH', 'Lunch'], ['PERSONAL', 'Personal'], ['OFFICIAL', 'Official work (counts as work)']];
 
@@ -95,13 +96,21 @@ export function MyAttendance() {
     <Page title="My attendance" actions={<MonthPicker month={month} onChange={setMonth} />}>
       <Load q={now}>
         {({ row }) => (
-          <div className="row" style={{ marginBottom: 12 }}>
-            <span>Today: <b>{row ? words(row.dayStatus) : 'Not marked'}</b>{row ? ` · in ${hhmm(row.firstIn)} · out ${hhmm(row.lastOut)}` : ''}</span>
-            <button className="primary" onClick={() => (setResult(null), setPunching(true))}>{isIn(row) ? 'Punch out' : 'Punch in'}</button>
+          <div className="hero">
+            <div>
+              <p>{greeting()}</p>
+              <div className="clock"><Clock /></div>
+              <div className="meta">
+                <div><small>Today</small><b>{row ? <StatusChip code={row.dayStatus} /> : 'Not marked'}</b></div>
+                <div><small>First in</small><b>{hhmm(row?.firstIn)}</b></div>
+                <div><small>Last out</small><b>{hhmm(row?.lastOut)}</b></div>
+              </div>
+            </div>
+            <button className="pulse" onClick={() => (setResult(null), setPunching(true))}>{isIn(row) ? '⏹ Punch out' : '▶ Punch in'}</button>
           </div>
         )}
       </Load>
-      {result && <p>{result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}</p>}
+      {result && <p className="chip good" style={{ marginBottom: 14 }}>{result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}</p>}
       <Load q={days}>
         {(d) => {
           const rows = [...d.content].sort((a, b) => b.workDate.localeCompare(a.workDate));
@@ -120,7 +129,7 @@ export function MyAttendance() {
                 empty="Nothing recorded this month."
                 columns={[
                   { head: 'Date', cell: (r) => <button className="link" onClick={() => setOpen(r)}>{r.workDate}</button> },
-                  { head: 'Status', cell: (r) => <>{words(r.dayStatus)}{r.needsReview ? ' · needs review' : ''}</> },
+                  { head: 'Status', cell: (r) => <><StatusChip code={r.dayStatus} />{r.needsReview ? <> <span className="chip warn">Needs review</span></> : null}</> },
                   { head: 'In', cell: (r) => hhmm(r.firstIn) },
                   { head: 'Out', cell: (r) => (r.missingOut ? 'Missing' : hhmm(r.lastOut)) },
                   { head: 'Worked', cell: (r) => duration(r.productiveMinutes) },

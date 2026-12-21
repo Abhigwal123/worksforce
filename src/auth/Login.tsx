@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { authApi } from '@/api/endpoints/auth';
 import { auth } from '@/auth/store';
 import { errorText } from '@/ui';
+import { Logo } from '@/ui/brand';
 import { AppError } from '@/types/api';
 
 const device = () => ({ deviceLabel: navigator.userAgent.slice(0, 60), platform: 'WEB' });
@@ -74,9 +75,24 @@ export function Login() {
 
   return (
     <div className="login">
+      <div className="login-hero">
+        <div className="logo-plate"><Logo height={64} /></div>
+        <div>
+          <h2>Every punch.<br />Every day. On time.</h2>
+          <p>Vinit Mobile's attendance and staff management, in one place for every branch.</p>
+          <ul className="perks">
+            <li>Punch in and out with a photo and location</li>
+            <li>Leave, corrections and salary slips at a glance</li>
+            <li>Live team attendance for every branch</li>
+          </ul>
+        </div>
+        <small>© Vinit Mobile Limited</small>
+      </div>
+      <div className="login-pane">
       <form className="dialog" onSubmit={submit}>
-        <h1>Vinit Workforce</h1>
-        <h2>{title}</h2>
+        <Logo height={44} className="mobile-logo" />
+        <h1>Welcome back</h1>
+        <h2 className="muted" style={{ margin: '0 0 6px', fontWeight: 500 }}>{title}</h2>
         <label>
           <span>Mobile number</span>
           <input inputMode="numeric" required pattern="[0-9]{10}" maxLength={10} title="10 digits, without +91" value={mobile} disabled={sent} onChange={(e) => setMobile(e.target.value.trim())} autoComplete="username" />
@@ -119,6 +135,7 @@ export function Login() {
           )}
         </p>
       </form>
+      </div>
     </div>
   );
 }
@@ -142,8 +159,9 @@ export function ChangePassword({ forced, onDone }: { forced?: boolean; onDone?: 
   }
 
   return (
-    <div className={forced ? 'login' : 'overlay'}>
+    <div className={forced ? 'login single' : 'overlay'}>
       <form className="dialog" onSubmit={submit}>
+        {forced && <Logo height={44} />}
         <h2>{forced ? 'Set a new password to continue' : 'Change password'}</h2>
         {askCurrent && (
           <label>
