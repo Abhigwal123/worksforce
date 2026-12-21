@@ -18,8 +18,8 @@ export function OwnAttendance({ children }: { children: ReactNode }) {
 }
 
 const sortedPunches = (d?: AttendanceDay) => [...(d?.punches ?? [])].sort((a, b) => a.punchedAt.localeCompare(b.punchedAt) || a.sequenceNo - b.sequenceNo);
-const isIn = (d?: AttendanceDay) => sortedPunches(d).at(-1)?.punchType === 'IN';
-const fetchToday = async () => (await attendanceApi.myAttendance({ from: today(), to: today() })).content.find((d) => d.workDate === today());
+export const isIn = (d?: AttendanceDay) => sortedPunches(d).at(-1)?.punchType === 'IN';
+export const fetchToday = async () => (await attendanceApi.myAttendance({ from: today(), to: today() })).content.find((d) => d.workDate === today());
 
 const locate = () =>
   new Promise<GeolocationCoordinates>((resolve, reject) =>
@@ -30,7 +30,7 @@ const locate = () =>
     ),
   );
 
-function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void }) {
+export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void }) {
   const branches = useSession()!.branches;
   const camera = useCamera();
   const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));

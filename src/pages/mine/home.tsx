@@ -7,9 +7,11 @@ import { notificationsApi } from '@/api/endpoints/notices';
 import { oversightApi } from '@/api/endpoints/oversight';
 import { useCan, useSession } from '@/auth/store';
 import { hasOwnRecord, isTeamOnly } from '@/constants/permissions';
+import type { PunchResult } from '@/types/attendance';
 import type { NotificationItem } from '@/types/engagementFeed';
 import { fmt, Load, Page, Pager, Table, today, useAction } from '@/ui';
-import { Card, hhmm, StatusChip, words } from './shared';
+import { fetchToday, isIn, PunchDialog } from './attendance';
+import { Card, duration, hhmm, StatusChip, words } from './shared';
 import { Clock, greeting } from './hero';
 
 function TeamToday() {
@@ -47,27 +49,55 @@ function TeamToday() {
 
 function MyToday() {
   const user = useSession()!;
-  const q = useQuery({ queryKey: ['attendance', 'me', 'today', today()], queryFn: () => attendanceApi.myAttendance({ from: today(), to: today() }) });
-  const row = q.data?.content.find((r) => r.workDate === today());
+  const [punching, setPunching] = useState(false);
+  const [result, setResult] = useState<PunchResult | null>(null);
+  const q = useQuery({ queryKey: ['attendance', 'me', 'today', today()], queryFn: fetchToday });
+  const row = q.data;
+  const currentlyIn = isIn(row);
   return (
     <>
       <div className="hero">
         <div>
           <p>{greeting()},</p>
           <h2>{user.fullName}</h2>
+          <p className="muted" style={{ margin: '2px 0 8px' }}>
+            <Clock /> · {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </p>
           <div className="meta">
-            <div><small>Status</small><b>{q.data ? (row ? <StatusChip code={row.dayStatus} /> : 'Not marked') : '…'}</b></div>
+            <div><small>Today</small><b>{q.isPending ? '…' : (row ? <StatusChip code={row.dayStatus} /> : 'Not marked')}</b></div>
             <div><small>First in</small><b>{hhmm(row?.firstIn)}</b></div>
-            <div><small>Last out</small><b>{hhmm(row?.lastOut)}</b></div>
+            <div><small>Last out</small><b>{row?.missingOut ? 'Missing' : hhmm(row?.lastOut)}</b></div>
+            <div><small>Worked</small><b>{row ? duration(row.productiveMinutes) : '—'}</b></div>
+            <div><small>Punches</small><b>{row?.punches?.length ?? 0}</b></div>
           </div>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <div className="clock"><Clock /></div>
-          <p>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-          <Link to="/my-attendance">Punch and history →</Link>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
+          <button
+            className="pulse"
+            disabled={q.isPending}
+            onClick={() => (setResult(null), setPunching(true))}
+          >
+            {currentlyIn ? '⏹ Punch out' : '▶ Punch in'}
+          </button>
+          <Link to="/my-attendance">Full history &amp; corrections →</Link>
         </div>
       </div>
+      {result && (
+        <p className="chip good" style={{ marginBottom: 14 }}>
+          {result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}
+        </p>
+      )}
       {q.error && <p className="error">{String((q.error as Error).message)}</p>}
+      {punching && (
+        <PunchDialog
+          currentlyIn={currentlyIn}
+          onClose={() => setPunching(false)}
+          onDone={(r) => {
+            setPunching(false);
+            setResult(r);
+          }}
+        />
+      )}
     </>
   );
 }
