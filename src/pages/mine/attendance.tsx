@@ -21,14 +21,35 @@ const sortedPunches = (d?: AttendanceDay) => [...(d?.punches ?? [])].sort((a, b)
 export const isIn = (d?: AttendanceDay) => sortedPunches(d).at(-1)?.punchType === 'IN';
 export const fetchToday = async () => (await attendanceApi.myAttendance({ from: today(), to: today() })).content.find((d) => d.workDate === today());
 
-const locate = () =>
+const geoErrorMessage = (err: GeolocationPositionError) => {
+  if (err.code === err.PERMISSION_DENIED) return 'Location permission was denied. Allow location access in your browser site settings and try again.';
+  if (err.code === err.POSITION_UNAVAILABLE) return 'Your device could not determine its location. Turn on Location Services / Wi-Fi and try again.';
+  if (err.code === err.TIMEOUT) return 'Getting your location timed out. Try again or move to a spot with better signal.';
+  return 'Location is needed to punch. Allow location access and try again.';
+};
+
+const getPosition = (options: PositionOptions) =>
   new Promise<GeolocationCoordinates>((resolve, reject) =>
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve(p.coords),
-      () => reject(new Error('Location is needed to punch. Allow location access and try again.')),
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
-    ),
+    navigator.geolocation.getCurrentPosition((p) => resolve(p.coords), reject, options),
   );
+
+const locate = async () => {
+  if (!('geolocation' in navigator)) {
+    throw new Error('This browser does not support location. Try Chrome, Edge, or Safari.');
+  }
+  try {
+    return await getPosition({ enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 });
+  } catch (err) {
+    const geo = err as GeolocationPositionError;
+    if (geo.code === geo.PERMISSION_DENIED) throw new Error(geoErrorMessage(geo));
+    // Laptops/indoor devices often fail high-accuracy GPS; fall back to Wi-Fi/network fix.
+    try {
+      return await getPosition({ enableHighAccuracy: false, timeout: 15_000, maximumAge: 60_000 });
+    } catch (fallbackErr) {
+      throw new Error(geoErrorMessage(fallbackErr as GeolocationPositionError));
+    }
+  }
+};
 
 export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void }) {
   const branches = useSession()!.branches;
@@ -36,7 +57,12 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
   const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
   const [reason, setReason] = useState<BreakReason | ''>('');
   const [photo, setPhoto] = useState<Blob | null>(null);
+  const selectedBranch = branches.find((b) => b.id === branchId);
+  const missingCoords = !!selectedBranch && (selectedBranch.latitude == null || selectedBranch.longitude == null);
   const punch = useAction(async () => {
+    if (missingCoords) {
+      throw new Error(`${selectedBranch!.branchName} has no GPS coordinates set. Ask an administrator to set Latitude & Longitude under Company → Branches.`);
+    }
     // They may have punched on the shop tablet meanwhile; "in" would then record an "out".
     if (isIn(await fetchToday()) !== currentlyIn) throw new Error('Your attendance has changed. Close this and check it again.');
     const at = await locate();
@@ -58,9 +84,18 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
         <span>Branch *</span>
         <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Select…</option>
-          {branches.map((b) => <option key={b.id} value={b.id}>{b.branchName}</option>)}
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.branchName}{b.latitude == null || b.longitude == null ? ' (no location set)' : ''}
+            </option>
+          ))}
         </select>
       </label>
+      {missingCoords && (
+        <p className="error">
+          This branch has no GPS coordinates yet. An administrator must add Latitude &amp; Longitude under <b>Company → Branches</b> before self-punch can work.
+        </p>
+      )}
       {currentlyIn && (
         <label>
           <span>Why are you leaving?</span>
@@ -70,12 +105,15 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
           </select>
         </label>
       )}
+      <p className="muted" style={{ margin: 0 }}>
+        Face check is enforced: face the camera in good light. If your face is not enrolled yet, ask your manager or HR to enrol it under <b>Company → Users → Enrol face</b> (3–10 photos) so future punches match your face.
+      </p>
       {camera.view}
       <div className="row">
         <button disabled={!camera.ready} onClick={() => keep(camera.capture())}>Take photo</button>
       </div>
       {photo && <p>Photo ready.</p>}
-      <button className="primary" disabled={!photo || !branchId || punch.isPending} onClick={() => punch.mutate()}>
+      <button className="primary" disabled={!photo || !branchId || missingCoords || punch.isPending} onClick={() => punch.mutate()}>
         {punch.isPending ? 'Sending…' : currentlyIn ? 'Punch out' : 'Punch in'}
       </button>
     </Dialog>
