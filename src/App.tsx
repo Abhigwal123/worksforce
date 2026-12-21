@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { authApi } from '@/api/endpoints/auth';
+import { ChangePassword, Login } from '@/auth/Login';
+import { auth, useSession } from '@/auth/store';
+import { isKioskAccount } from '@/constants/permissions';
+import { GROUPS, mayOpen, SCREENS } from '@/screens';
+
+export function App() {
+  const user = useSession();
+  const qc = useQueryClient();
+
+  // Nothing cached for one person may show to the next one.
+  useEffect(() => {
+    if (!user) qc.clear();
+  }, [user, qc]);
+
+  // Sign out after the idle time the server sets (0 means never).
+  useEffect(() => {
+    if (!user || isKioskAccount(user.permissions)) return; // a shop tablet stays signed in
+    const seconds = user.inactivityTimeoutSeconds ?? 1800;
+    if (seconds <= 0) return;
+    const ms = seconds * 1000;
+    let timer = window.setTimeout(auth.signOut, ms);
+    const reset = () => (window.clearTimeout(timer), (timer = window.setTimeout(auth.signOut, ms)));
+    const events = ['pointerdown', 'keydown'];
+    events.forEach((e) => window.addEventListener(e, reset));
+    return () => (window.clearTimeout(timer), events.forEach((e) => window.removeEventListener(e, reset)));
+  }, [user]);
+
+  // No screen is rendered without a signed-in account.
+  if (!user) return <Login />;
+  if (user.mustChangePassword) return <ChangePassword forced />;
+  return (
+    <BrowserRouter>
+      <Shell />
+    </BrowserRouter>
+  );
+}
+
+function Shell() {
+  const user = useSession()!;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const { pathname } = useLocation();
+  const open = SCREENS.filter((s) => mayOpen(s, user));
+  useEffect(() => setMenuOpen(false), [pathname]);
+
+  const signOut = () => {
+    void authApi.logout(auth.refreshToken()).catch(() => undefined);
+    auth.signOut();
+  };
+
+  return (
+    <div className="shell">
+      <aside className={menuOpen ? 'open' : ''}>
+        <strong className="brand">Vinit Workforce</strong>
+        {GROUPS.map((g) => {
+          const items = open.filter((s) => s.group === g);
+          return items.length ? (
+            <nav key={g}>
+              <h3>{g}</h3>
+              {items.map((s) => <NavLink key={s.path} to={s.path} end>{s.label}</NavLink>)}
+            </nav>
+          ) : null;
+        })}
+      </aside>
+      <main>
+        <div className="top">
+          <button className="menu" onClick={() => setMenuOpen((v) => !v)}>Menu</button>
+          <span className="muted">{user.fullName} · {user.roleName}</span>
+          <div className="row">
+            {user.branches.length > 1 && (
+              <select aria-label="Working branch" value={auth.workingBranch() ?? ''} onChange={(e) => (auth.setWorkingBranch(e.target.value), location.reload())}>
+                <option value="">All branches</option>
+                {user.branches.map((b) => <option key={b.id} value={b.id}>{b.branchName}</option>)}
+              </select>
+            )}
+            <button onClick={() => setChanging(true)}>Change password</button>
+            <button onClick={signOut}>Sign out</button>
+          </div>
+        </div>
+        <Routes>
+          {open.map((s) => <Route key={s.path} path={s.path} element={s.element} />)}
+          <Route path="*" element={open[0] ? <Navigate to={open[0].path} replace /> : <p>Your account has no screens yet.</p>} />
+        </Routes>
+      </main>
+      {changing && <ChangePassword onDone={() => setChanging(false)} />}
+    </div>
+  );
+}

@@ -1,0 +1,415 @@
+import { useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { attendanceApi } from '@/api/endpoints/attendance';
+import { leaveApi } from '@/api/endpoints/leave';
+import { auth, useCan, useSession } from '@/auth/store';
+import { isTeamOnly } from '@/constants/permissions';
+import type { AttendanceDay, BreakReason, Correction, CorrectionInput, PunchResult, WeekOffSelection } from '@/types/attendance';
+import { errorText, fmt, FormDialog, Load, Page, Pager, Table, thisMonth, today, useAction } from '@/ui';
+import { Card, Dialog, duration, hhmm, MonthPicker, monthRange, rupees, useCamera, words } from './shared';
+
+const BREAKS: [BreakReason, string][] = [['LUNCH', 'Lunch'], ['PERSONAL', 'Personal'], ['OFFICIAL', 'Official work (counts as work)']];
+
+/** Screens about a person's own day make no sense for a shop login. */
+export function OwnAttendance({ children }: { children: ReactNode }) {
+  const s = useSession()!;
+  return isTeamOnly(s.permissions, s.hasEmployeeRecord) ? <p className="muted">This account has no attendance of its own.</p> : <>{children}</>;
+}
+
+const sortedPunches = (d?: AttendanceDay) => [...(d?.punches ?? [])].sort((a, b) => a.punchedAt.localeCompare(b.punchedAt) || a.sequenceNo - b.sequenceNo);
+const isIn = (d?: AttendanceDay) => sortedPunches(d).at(-1)?.punchType === 'IN';
+const fetchToday = async () => (await attendanceApi.myAttendance({ from: today(), to: today() })).content.find((d) => d.workDate === today());
+
+const locate = () =>
+  new Promise<GeolocationCoordinates>((resolve, reject) =>
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(p.coords),
+      () => reject(new Error('Location is needed to punch. Allow location access and try again.')),
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
+    ),
+  );
+
+function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void }) {
+  const branches = useSession()!.branches;
+  const camera = useCamera();
+  const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
+  const [reason, setReason] = useState<BreakReason | ''>('');
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const punch = useAction(async () => {
+    // They may have punched on the shop tablet meanwhile; "in" would then record an "out".
+    if (isIn(await fetchToday()) !== currentlyIn) throw new Error('Your attendance has changed. Close this and check it again.');
+    const at = await locate();
+    return attendanceApi.punchSelf({
+      branchId,
+      latitude: at.latitude,
+      longitude: at.longitude,
+      accuracyMetres: at.accuracy,
+      breakReason: currentlyIn ? reason || undefined : undefined,
+      photo: photo!,
+    });
+  }, onDone);
+  const keep = (p: Promise<Blob>) => p.then(setPhoto).catch((e) => window.alert(errorText(e)));
+
+  return (
+    <Dialog title={currentlyIn ? 'Punch out' : 'Punch in'} onClose={onClose}>
+      {!branches.length && <p className="error">No branch is assigned to you.</p>}
+      <label>
+        <span>Branch *</span>
+        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+          <option value="">Select…</option>
+          {branches.map((b) => <option key={b.id} value={b.id}>{b.branchName}</option>)}
+        </select>
+      </label>
+      {currentlyIn && (
+        <label>
+          <span>Why are you leaving?</span>
+          <select value={reason} onChange={(e) => setReason(e.target.value as BreakReason | '')}>
+            <option value="">Going home for the day</option>
+            {BREAKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+      )}
+      {camera.view}
+      <div className="row">
+        <button disabled={!camera.ready} onClick={() => keep(camera.capture())}>Take photo</button>
+      </div>
+      {photo && <p>Photo ready.</p>}
+      <button className="primary" disabled={!photo || !branchId || punch.isPending} onClick={() => punch.mutate()}>
+        {punch.isPending ? 'Sending…' : currentlyIn ? 'Punch out' : 'Punch in'}
+      </button>
+    </Dialog>
+  );
+}
+
+export function MyAttendance() {
+  const [month, setMonth] = useState(thisMonth);
+  const { from, to } = monthRange(month);
+  const [punching, setPunching] = useState(false);
+  const [result, setResult] = useState<PunchResult | null>(null);
+  const [open, setOpen] = useState<AttendanceDay | null>(null);
+  const now = useQuery({ queryKey: ['attendance', 'me', 'now', today()], queryFn: async () => ({ row: await fetchToday() }) });
+  const days = useQuery({ queryKey: ['attendance', 'me', from, to], queryFn: () => attendanceApi.myAttendance({ from, to, size: 40 }) });
+  const holidays = useQuery({ queryKey: ['holidays', from, to], queryFn: () => attendanceApi.holidays({ from, to }) });
+
+  return (
+    <Page title="My attendance" actions={<MonthPicker month={month} onChange={setMonth} />}>
+      <Load q={now}>
+        {({ row }) => (
+          <div className="row" style={{ marginBottom: 12 }}>
+            <span>Today: <b>{row ? words(row.dayStatus) : 'Not marked'}</b>{row ? ` · in ${hhmm(row.firstIn)} · out ${hhmm(row.lastOut)}` : ''}</span>
+            <button className="primary" onClick={() => (setResult(null), setPunching(true))}>{isIn(row) ? 'Punch out' : 'Punch in'}</button>
+          </div>
+        )}
+      </Load>
+      {result && <p>{result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}</p>}
+      <Load q={days}>
+        {(d) => {
+          const rows = [...d.content].sort((a, b) => b.workDate.localeCompare(a.workDate));
+          const count = (s: string) => rows.filter((r) => r.dayStatus === s).length;
+          return (
+            <>
+              <div className="cards">
+                <Card label="Present" value={count('PRESENT')} />
+                <Card label="Half day" value={count('HALF_DAY')} />
+                <Card label="Absent" value={count('ABSENT')} />
+                <Card label="On leave" value={count('ON_LEAVE')} />
+                <Card label="Fines" value={rupees(rows.reduce((n, r) => n + r.finesPaise, 0))} />
+              </div>
+              <Table<AttendanceDay>
+                rows={rows}
+                empty="Nothing recorded this month."
+                columns={[
+                  { head: 'Date', cell: (r) => <button className="link" onClick={() => setOpen(r)}>{r.workDate}</button> },
+                  { head: 'Status', cell: (r) => <>{words(r.dayStatus)}{r.needsReview ? ' · needs review' : ''}</> },
+                  { head: 'In', cell: (r) => hhmm(r.firstIn) },
+                  { head: 'Out', cell: (r) => (r.missingOut ? 'Missing' : hhmm(r.lastOut)) },
+                  { head: 'Worked', cell: (r) => duration(r.productiveMinutes) },
+                  { head: 'Late', cell: (r) => (r.lateMinutes ? `${r.lateMinutes} min` : '—') },
+                  { head: 'Fine', cell: (r) => (r.fineWaived ? 'Waived' : r.finesPaise ? rupees(r.finesPaise) : '—') },
+                ]}
+              />
+            </>
+          );
+        }}
+      </Load>
+      {!!holidays.data?.length && <p className="muted">Holidays: {holidays.data.map((h) => `${h.holidayDate} ${h.name}`).join(', ')}</p>}
+      {punching && now.data && (
+        <PunchDialog
+          currentlyIn={isIn(now.data.row)}
+          onClose={() => setPunching(false)}
+          onDone={(r) => {
+            setPunching(false);
+            setResult(r);
+          }}
+        />
+      )}
+      {open && (
+        <Dialog title={`${open.workDate} · ${words(open.dayStatus)}`} onClose={() => setOpen(null)}>
+          <div>Branch: {fmt(open.branchName)}</div>
+          <div>Worked {duration(open.productiveMinutes)} of {duration(open.requiredMinutes)} · breaks {duration(open.breakMinutes)}</div>
+          {!!open.overtimeMinutes && <div>Overtime {duration(open.overtimeMinutes)}</div>}
+          {open.fineWaived && <div>Fine waived by {fmt(open.fineWaivedByName)}: {fmt(open.fineWaivedReason)}</div>}
+          {open.remarks && <div>{open.remarks}</div>}
+          {sortedPunches(open).map((p) => (
+            <div key={p.id} className="row">
+              <b>{p.punchType}</b> {hhmm(p.punchedAt)}
+              <span className="muted">{words(p.method)}{p.breakReason ? ` · ${words(p.breakReason)}` : ''}{p.reviewFlag ? ` · ${p.reviewFlag}` : ''}{p.overrideReason ? ` · ${p.overrideReason}` : ''}</span>
+              {p.photoUrl && <a href={p.photoUrl} target="_blank" rel="noreferrer">Photo</a>}
+            </div>
+          ))}
+        </Dialog>
+      )}
+    </Page>
+  );
+}
+
+export function Corrections() {
+  const user = useSession()!;
+  const canDecide = useCan()('ATTENDANCE.OVERRIDE');
+  const hasOwn = !isTeamOnly(user.permissions, user.hasEmployeeRecord);
+  const [tab, setTab] = useState<'queue' | 'mine'>(canDecide ? 'queue' : 'mine');
+  const queue = canDecide && (!hasOwn || tab === 'queue');
+  const [state, setState] = useState('');
+  const [page, setPage] = useState(0);
+  const [asking, setAsking] = useState(false);
+  const [deciding, setDeciding] = useState<{ c: Correction; approve: boolean } | null>(null);
+  const q = useQuery({
+    queryKey: ['corrections', queue, state, page],
+    queryFn: () => (queue ? attendanceApi.correctionQueue : attendanceApi.myCorrections)({ state: state || undefined, page, size: 20 }),
+    enabled: queue || hasOwn,
+  });
+  const cancel = useAction((id: string) => attendanceApi.cancelCorrection(id));
+
+  if (!queue && !hasOwn) return <p className="muted">This account has no attendance of its own.</p>;
+  return (
+    <Page title="Attendance corrections" actions={hasOwn && <button className="primary" onClick={() => setAsking(true)}>Forgot to punch</button>}>
+      <div className="tabs">
+        {canDecide && hasOwn && (
+          <>
+            <button className={queue ? 'active' : ''} onClick={() => (setTab('queue'), setPage(0))}>To decide</button>
+            <button className={queue ? '' : 'active'} onClick={() => (setTab('mine'), setPage(0))}>Mine</button>
+          </>
+        )}
+        <select aria-label="State" value={state} onChange={(e) => (setState(e.target.value), setPage(0))}>
+          <option value="">{queue ? 'Waiting' : 'All'}</option>
+          {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map((s) => <option key={s} value={s}>{words(s)}</option>)}
+        </select>
+      </div>
+      <Load q={q}>
+        {(d) => (
+          <>
+            <Table<Correction>
+              rows={d.content}
+              empty={queue ? 'Nothing is waiting on you.' : 'No correction requests.'}
+              columns={[
+                ...(queue ? [{ head: 'Who', cell: (c: Correction) => fmt(c.userName) }] : []),
+                { head: 'Date', cell: (c) => c.workDate },
+                { head: 'Punch', cell: (c) => `${c.punchType} ${hhmm(c.punchedAt)}${c.breakReason ? ` · ${words(c.breakReason)}` : ''}` },
+                { head: 'Branch', cell: (c) => fmt(c.branchName) },
+                { head: 'Reason', cell: (c) => c.reason },
+                { head: 'State', cell: (c) => <>{words(c.state)}<div className="muted">{c.decidedByName}{c.decisionNote ? `: ${c.decisionNote}` : ''}</div></> },
+                {
+                  head: '',
+                  cell: (c) => (
+                    <div className="row">
+                      {canDecide && c.canDecide && (
+                        <>
+                          <button onClick={() => setDeciding({ c, approve: true })}>Approve</button>
+                          <button className="danger" onClick={() => setDeciding({ c, approve: false })}>Reject</button>
+                        </>
+                      )}
+                      {c.canCancel && <button onClick={() => window.confirm('Withdraw this request?') && cancel.mutate(c.id)}>Withdraw</button>}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+            <Pager page={page} totalPages={d.totalPages} onPage={setPage} />
+          </>
+        )}
+      </Load>
+      {asking && (
+        <FormDialog
+          title="Ask for a missed punch"
+          submitLabel="Send request"
+          initial={{ workDate: today(), branchId: user.branches.length === 1 ? user.branches[0].id : '' }}
+          fields={[
+            { name: 'branchId', label: 'Branch', type: 'select', required: true, options: user.branches.map((b) => ({ value: b.id, label: b.branchName })) },
+            { name: 'workDate', label: 'Date', type: 'date', required: true },
+            { name: 'punchType', label: 'Punch', type: 'select', required: true, options: [{ value: 'IN', label: 'In' }, { value: 'OUT', label: 'Out' }] },
+            { name: 'time', label: 'Time', type: 'time', required: true },
+            { name: 'breakReason', label: 'Break (only for an Out that was a break)', type: 'select', options: BREAKS.map(([value, label]) => ({ value, label })) },
+            { name: 'reason', label: 'Reason', type: 'textarea', required: true },
+          ]}
+          onSubmit={({ time, breakReason, ...v }) =>
+            attendanceApi.createCorrection({
+              ...(v as CorrectionInput),
+              punchedAt: new Date(`${v.workDate}T${time}`).toISOString(),
+              breakReason: v.punchType === 'OUT' ? (breakReason as BreakReason | undefined) : undefined,
+            })
+          }
+          onClose={() => setAsking(false)}
+        />
+      )}
+      {deciding && (
+        <FormDialog
+          title={deciding.approve ? 'Approve correction' : 'Reject correction'}
+          submitLabel={deciding.approve ? 'Approve' : 'Reject'}
+          fields={[{ name: 'note', label: deciding.approve ? 'Note (optional)' : 'Reason', type: 'textarea', required: !deciding.approve }]}
+          onSubmit={(v) => (deciding.approve ? attendanceApi.approveCorrection(deciding.c.id, v.note) : attendanceApi.rejectCorrection(deciding.c.id, v.note))}
+          onClose={() => setDeciding(null)}
+        />
+      )}
+    </Page>
+  );
+}
+
+const mondayOf = (date: string) => {
+  const d = new Date(`${date}T00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.toLocaleDateString('en-CA');
+};
+
+function WeekOffCalendar({ month, selection }: { month: string; selection: WeekOffSelection }) {
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const qc = useQueryClient();
+  const save = useMutation({
+    mutationFn: (dates: string[]) => leaveApi.setWeekOffs(`${month}-01`, dates),
+    onSuccess: async () => {
+      await qc.invalidateQueries();
+      setPicked(null);
+    },
+  });
+  const dates = picked ?? selection.dates;
+  const days = Number(monthRange(month).to.slice(8));
+  const blanks = (new Date(`${month}-01T00:00`).getDay() + 6) % 7;
+
+  const toggle = (date: string) => {
+    if (dates.includes(date)) return setPicked(dates.filter((d) => d !== date));
+    if (selection.allowedPerWeek > 0 && dates.filter((d) => mondayOf(d) === mondayOf(date)).length >= selection.allowedPerWeek)
+      return window.alert(`Only ${selection.allowedPerWeek} day(s) off per week.`);
+    setPicked([...dates, date]);
+  };
+
+  return (
+    <>
+      <p>{dates.length} of {selection.allowedThisMonth} picked · up to {selection.allowedPerWeek} per week</p>
+      {!dates.length && selection.fallbackDays && <p className="muted">Nothing picked, so your usual days apply: {selection.fallbackDays}</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 44px)', gap: 4, marginBottom: 12 }}>
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d} className="muted">{d}</span>)}
+        {Array.from({ length: blanks }, (_, i) => <span key={`b${i}`} />)}
+        {Array.from({ length: days }, (_, i) => {
+          const date = `${month}-${String(i + 1).padStart(2, '0')}`;
+          return (
+            <button key={date} aria-pressed={dates.includes(date)} className={dates.includes(date) ? 'primary' : ''} style={{ padding: 6 }} onClick={() => toggle(date)}>
+              {i + 1}
+            </button>
+          );
+        })}
+      </div>
+      <button className="primary" disabled={!picked || save.isPending} onClick={() => save.mutate(dates)}>Save</button>
+      {save.error && <p className="error">{errorText(save.error)}</p>}
+    </>
+  );
+}
+
+export function WeekOffs() {
+  const [month, setMonth] = useState(thisMonth);
+  const q = useQuery({ queryKey: ['week-offs', month], queryFn: () => leaveApi.weekOffs(`${month}-01`) });
+  return (
+    <Page title="Week offs" actions={<MonthPicker month={month} onChange={setMonth} max="" />}>
+      <Load q={q}>
+        {(s) => (s ? <WeekOffCalendar key={month} month={month} selection={s} /> : <p className="muted">There is no employee record for this account yet.</p>)}
+      </Load>
+    </Page>
+  );
+}
+
+export function ShiftRules() {
+  const q = useQuery({ queryKey: ['attendance', 'rules', 'me'], queryFn: attendanceApi.effectiveRules });
+  const minutes = (n: number | null) => (n === null ? '—' : `${n} min`);
+  return (
+    <Page title="Shift rules">
+      <Load q={q}>
+        {(r) => (
+          <>
+            <div className="cards">
+              <Card label="Shift starts" value={fmt(r.shiftStartTime)} />
+              <Card label="Late but present within" value={minutes(r.presentBufferMinutes)} />
+              <Card label="Half day window after that" value={minutes(r.halfDayBufferMinutes)} />
+              <Card label="Required work" value={duration(r.minProductiveMinutes)} />
+              <Card label="Weekly off" value={fmt(r.weeklyOffDays)} />
+              <Card label="Offs per week" value={fmt(r.weeklyOffCount)} />
+              <Card label="Late fine" value={rupees(r.lateFinePaise)} />
+              <Card label="Lunch allowance" value={minutes(r.lunchAllowanceMinutes)} />
+              <Card label="Lunch fine after" value={minutes(r.lunchFineAfterMinutes)} />
+              <Card label="Lunch fine" value={rupees(r.lunchFinePaise)} />
+            </div>
+            <p className="muted">Rule applied: {r.appliedRuleName ?? '—'}</p>
+          </>
+        )}
+      </Load>
+    </Page>
+  );
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function Kiosk() {
+  const branches = useSession()!.branches;
+  // Several branches: the chosen working branch, never a silent first one.
+  const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
+  const camera = useCamera();
+  const punch = useMutation({
+    mutationFn: async (reason?: BreakReason) => {
+      const frames: Blob[] = [];
+      // Three separate frames: the server refuses if they do not all name the same person.
+      for (let i = 0; i < 3; i++) {
+        if (i) await wait(350);
+        frames.push(await camera.capture());
+      }
+      return attendanceApi.punchKiosk(branchId, frames, reason);
+    },
+    // The result clears itself so the next person does not see it.
+    onSettled: () => void setTimeout(() => punch.reset(), 8000),
+  });
+  const disabled = !camera.ready || !branchId || !punch.isIdle;
+  const r = punch.data;
+
+  return (
+    <Page
+      title="Kiosk punch"
+      actions={
+        branches.length > 1 && (
+          <select
+            aria-label="Branch"
+            value={branchId}
+            onChange={(e) => {
+              setBranchId(e.target.value);
+              auth.setWorkingBranch(e.target.value);
+            }}
+          >
+            <option value="">Select branch…</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.branchName}</option>)}
+          </select>
+        )
+      }
+    >
+      {!branches.length && <p className="error">No branch is assigned to this account.</p>}
+      {camera.view}
+      <div className="row">
+        <button className="primary" disabled={disabled} onClick={() => punch.mutate(undefined)}>Punch (arrive / return / go home)</button>
+        {BREAKS.map(([v, l]) => <button key={v} disabled={disabled} onClick={() => punch.mutate(v)}>Step out: {l}</button>)}
+      </div>
+      {punch.isPending && <p className="muted">Checking…</p>}
+      {punch.error && <p className="error">{errorText(punch.error)}</p>}
+      {r && (
+        <div className="card">
+          <b>{r.userName}</b>
+          {r.punchType} at {hhmm(r.punchedAt)} · {words(r.dayStatus)}
+          {r.message && <div>{r.message}</div>}
+        </div>
+      )}
+    </Page>
+  );
+}

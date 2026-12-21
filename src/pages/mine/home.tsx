@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { attendanceApi } from '@/api/endpoints/attendance';
+import { dashboardApi } from '@/api/endpoints/dashboard';
+import { notificationsApi } from '@/api/endpoints/notices';
+import { oversightApi } from '@/api/endpoints/oversight';
+import { useCan, useSession } from '@/auth/store';
+import { hasOwnRecord, isTeamOnly } from '@/constants/permissions';
+import type { NotificationItem } from '@/types/engagementFeed';
+import { fmt, Load, Page, Pager, Table, today, useAction } from '@/ui';
+import { Card, hhmm, words } from './shared';
+
+function TeamToday() {
+  const q = useQuery({ queryKey: ['attendance', 'summary', today()], queryFn: () => attendanceApi.summary(today()) });
+  return (
+    <>
+      <h2>Team today</h2>
+      <Load q={q}>
+        {(d) => {
+          const notMarked = d.branches.flatMap((b) => b.people.filter((p) => p.bucket === 'NOT_MARKED').map((p) => ({ id: p.userId, name: p.name, branch: b.branchName })));
+          return (
+            <>
+              <div className="cards">
+                <Card label="Staff" value={d.totals.headcount} />
+                <Card label="Present" value={d.totals.present} />
+                <Card label="Half day" value={d.totals.halfDay} />
+                <Card label="Absent" value={d.totals.absent} />
+                <Card label="Not marked" value={d.totals.notMarked} />
+                <Card label="Week off" value={d.totals.weeklyOff} />
+                <Card label="On leave" value={d.totals.onLeave} />
+              </div>
+              {notMarked.length > 0 && (
+                <>
+                  <h3>Not marked yet</h3>
+                  <Table rows={notMarked} columns={[{ head: 'Name', cell: (p) => p.name }, { head: 'Branch', cell: (p) => p.branch }]} />
+                </>
+              )}
+            </>
+          );
+        }}
+      </Load>
+    </>
+  );
+}
+
+function MyToday() {
+  const q = useQuery({ queryKey: ['attendance', 'me', 'today', today()], queryFn: () => attendanceApi.myAttendance({ from: today(), to: today() }) });
+  return (
+    <>
+      <h2>My day</h2>
+      <Load q={q}>
+        {(d) => {
+          const row = d.content.find((r) => r.workDate === today());
+          return (
+            <div className="cards">
+              <Card label="Status" value={row ? words(row.dayStatus) : 'Not marked'} />
+              <Card label="First in" value={hhmm(row?.firstIn)} />
+              <Card label="Last out" value={hhmm(row?.lastOut)} />
+            </div>
+          );
+        }}
+      </Load>
+      <p><Link to="/my-attendance">Punch and history</Link></p>
+    </>
+  );
+}
+
+function Engagement() {
+  const q = useQuery({ queryKey: ['me', 'dashboard'], queryFn: dashboardApi.get });
+  return (
+    <Load q={q}>
+      {(d) => (
+        <>
+          <div className="cards">
+            <Card label="My searches (30 days)" value={d.mySearches30d} />
+            <Card label="Viewed today" value={d.viewedToday} />
+            <Card label="Favourites" value={d.favouriteCount} />
+          </div>
+          <h2>Most searched</h2>
+          <Table
+            rows={d.topSearchedModels}
+            columns={[
+              { head: 'Item', cell: (m) => m.modelName },
+              { head: 'Brand', cell: (m) => fmt(m.brandName) },
+              { head: 'Searches', cell: (m) => m.searchCount },
+            ]}
+          />
+        </>
+      )}
+    </Load>
+  );
+}
+
+export function Dashboard() {
+  const can = useCan();
+  const user = useSession()!;
+  const own = !user.systemRole && !isTeamOnly(user.permissions, user.hasEmployeeRecord);
+  const team = can('ATTENDANCE.MODULE') && can('ATTENDANCE.VIEW');
+  return (
+    <Page
+      title="Dashboard"
+      actions={
+        hasOwnRecord(user.permissions, user.hasEmployeeRecord) && (
+          <>
+            <Link to="/salary-slips">My salary slips</Link>
+            <Link to="/my-documents">My documents</Link>
+          </>
+        )
+      }
+    >
+      {own && <MyToday />}
+      {can('ENGAGEMENT.VIEW') && <Engagement />}
+      {team && <TeamToday />}
+    </Page>
+  );
+}
+
+export function AdminDashboard() {
+  const can = useCan();
+  const [days, setDays] = useState(30);
+  const q = useQuery({ queryKey: ['reports', 'dashboard'], queryFn: oversightApi.dashboard });
+  const top = useQuery({ queryKey: ['reports', 'top-models', days], queryFn: () => oversightApi.topModels(days, 10) });
+  return (
+    <Page title="Company overview">
+      <Load q={q}>
+        {(d) => (
+          <>
+            <div className="cards">
+              {'totalActiveModels' in d && <Card label="Active items" value={d.totalActiveModels} />}
+              {'activeUsers' in d && <Card label="Active users" value={d.activeUsers} />}
+              <Card label="Last upload" value={d.lastUploadFileName ?? '—'} />
+              <Card label="Uploaded by" value={d.lastUploadBy ?? '—'} />
+              <Card label="Uploaded at" value={fmt(d.lastUploadAt)} />
+            </div>
+            {d.activitySeries.length > 0 && (
+              <>
+                <h2>Activity</h2>
+                <div className="cards">{d.activitySeries.map((n, i) => <Card key={i} label={d.activityLabels[i]} value={n} />)}</div>
+              </>
+            )}
+            <h2>Recent activity</h2>
+            <Table
+              rows={d.recentActivities}
+              columns={[
+                { head: 'When', cell: (a) => fmt(a.occurredAt) },
+                { head: 'Who', cell: (a) => fmt(a.actorName) },
+                { head: 'What', cell: (a) => `${words(a.action)} ${words(a.entityType).toLowerCase()}` },
+                { head: 'Record', cell: (a) => fmt(a.label) },
+              ]}
+            />
+          </>
+        )}
+      </Load>
+      <div className="page-head">
+        <h2>Most searched items</h2>
+        <select aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {[7, 30, 90].map((n) => <option key={n} value={n}>Last {n} days</option>)}
+        </select>
+      </div>
+      <Load q={top}>
+        {(rows) => (
+          <Table
+            rows={rows}
+            columns={[
+              { head: 'Item', cell: (m) => m.modelName },
+              { head: 'Brand', cell: (m) => fmt(m.brandName) },
+              { head: 'Searches', cell: (m) => m.searchCount },
+            ]}
+          />
+        )}
+      </Load>
+      {can('ATTENDANCE.MODULE') && can('ATTENDANCE.VIEW') && <TeamToday />}
+    </Page>
+  );
+}
+
+export function Notifications() {
+  const [page, setPage] = useState(0);
+  const q = useQuery({ queryKey: ['notifications', 'feed', page], queryFn: () => notificationsApi.feed(page, 20) });
+  const unread = useQuery({ queryKey: ['notifications', 'unread'], queryFn: notificationsApi.unreadCount });
+  const read = useAction((id: string) => notificationsApi.markRead(id));
+  return (
+    <Page title="Notifications" actions={!!unread.data && <span className="muted">{unread.data} unread</span>}>
+      <Load q={q}>
+        {(d) => (
+          <>
+            <Table<NotificationItem>
+              rows={d.content}
+              columns={[
+                { head: 'When', cell: (n) => fmt(n.createdAt) },
+                { head: 'Notification', cell: (n) => <>{n.read ? n.title : <b>● {n.title}</b>}<div className="muted">{n.body}</div></> },
+                { head: '', cell: (n) => !n.read && <button onClick={() => read.mutate(n.id)}>Mark read</button> },
+              ]}
+            />
+            <Pager page={page} totalPages={d.totalPages} onPage={setPage} />
+          </>
+        )}
+      </Load>
+    </Page>
+  );
+}
