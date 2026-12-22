@@ -71,6 +71,7 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
   const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
   const [reason, setReason] = useState<BreakReason | ''>('');
   const [photo, setPhoto] = useState<{ blob: Blob; url: string; quality: PhotoQuality } | null>(null);
+  const [lastGps, setLastGps] = useState<{ lat: number; lng: number; acc: number } | null>(null);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
   const effectiveBranchId = branchId || (branches.length === 1 ? branches[0].id : '');
   const selectedBranch = branches.find((b) => b.id === effectiveBranchId);
@@ -86,6 +87,7 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
     // They may have punched on the shop tablet meanwhile; "in" would then record an "out".
     if (isIn(await fetchToday()) !== currentlyIn) throw new Error('Your attendance has changed. Close this and check it again.');
     const at = await locate();
+    setLastGps({ lat: at.latitude, lng: at.longitude, acc: at.accuracy });
     return attendanceApi.punchSelf({
       branchId: effectiveBranchId,
       latitude: at.latitude,
@@ -127,6 +129,12 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
       {missingCoords && (
         <p className="error">
           <b>{selectedBranch!.branchName} ({selectedBranch!.branchCode})</b> has no GPS coordinates yet. An administrator must add Latitude &amp; Longitude under <b>Company → Branches</b> before self-punch can work.
+        </p>
+      )}
+      {selectedBranch && !missingCoords && (
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          Branch GPS: <code>{Number(selectedBranch.latitude).toFixed(5)}, {Number(selectedBranch.longitude).toFixed(5)}</code>
+          {lastGps && <> · Your GPS: <code>{lastGps.lat.toFixed(5)}, {lastGps.lng.toFixed(5)}</code> (±{Math.round(lastGps.acc)}m)</>}
         </p>
       )}
       {currentlyIn && (

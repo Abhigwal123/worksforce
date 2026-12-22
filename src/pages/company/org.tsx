@@ -158,12 +158,41 @@ export function Branches() {
               { head: 'Type', cell: (r) => (r.branchType === 'FRANCHISE' ? 'Franchise' : 'Own store') },
               { head: 'City', cell: (r) => fmt(r.city) },
               { head: 'Contact', cell: (r) => fmt([r.contactPerson, r.phone].filter(Boolean).join(' · ')) },
-              { head: 'Map location', cell: (r) => fmt(r.mappable) },
+              {
+                head: 'Map location',
+                cell: (r) => (r.latitude != null && r.longitude != null ? `${Number(r.latitude).toFixed(5)}, ${Number(r.longitude).toFixed(5)}` : 'Not set'),
+              },
               {
                 head: '',
                 cell: (r) => can(P.BRANCH_UPDATE) && (
                   <div className="row">
                     <button onClick={() => setEditing(r)}>Edit</button>
+                    <Act
+                      label="Set GPS here"
+                      run={async () => {
+                        if (!('geolocation' in navigator)) throw new Error('Location is not supported in this browser.');
+                        const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+                          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }),
+                        );
+                        const lat = Number(pos.coords.latitude.toFixed(6));
+                        const lng = Number(pos.coords.longitude.toFixed(6));
+                        const ok = window.confirm(`Save ${r.branchName} (${r.branchCode}) GPS to ${lat}, ${lng} (±${Math.round(pos.coords.accuracy)}m)?`);
+                        if (!ok) return;
+                        await hrApi.updateBranch(r.id, {
+                          branchCode: r.branchCode,
+                          branchName: r.branchName,
+                          branchType: r.branchType,
+                          location: r.location ?? undefined,
+                          city: r.city ?? undefined,
+                          state: r.state ?? undefined,
+                          pincode: r.pincode ?? undefined,
+                          contactPerson: r.contactPerson ?? undefined,
+                          phone: r.phone ?? undefined,
+                          latitude: lat,
+                          longitude: lng,
+                        });
+                      }}
+                    />
                     <Act
                       label={active(r) ? 'Disable' : 'Enable'}
                       danger={active(r)}
