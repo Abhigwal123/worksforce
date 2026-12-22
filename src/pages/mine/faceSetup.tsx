@@ -48,14 +48,22 @@ export function useMyEnrolment(enabled = true) {
     },
   });
 
+  const localHintKey = user ? `vw.faceEnrolled.${user.userId}` : null;
   let status: MyEnrolStatus = 'loading';
   if (q.isError) status = 'error';
-  else if (q.data?.unavailable) status = 'unavailable';
-  else if (q.data?.data?.enrolled === true) status = 'enrolled';
-  else if (q.data?.data?.enrolled === false) status = 'not_enrolled';
+  else if (q.data?.unavailable) {
+    status = localHintKey && localStorage.getItem(localHintKey) === '1' ? 'enrolled' : 'unavailable';
+  } else if (q.data?.data?.enrolled === true) {
+    status = 'enrolled';
+    if (localHintKey) localStorage.setItem(localHintKey, '1');
+  } else if (q.data?.data?.enrolled === false) {
+    status = 'not_enrolled';
+    if (localHintKey) localStorage.removeItem(localHintKey);
+  }
 
   const markEnrolled = () => {
     if (!user) return;
+    if (localHintKey) localStorage.setItem(localHintKey, '1');
     qc.setQueryData(key, {
       unavailable: false as const,
       data: { ...(q.data?.data ?? { userId: user.userId, userName: user.fullName, photoCount: 0 }), enrolled: true },
@@ -181,7 +189,17 @@ export function SelfFaceEnrol({ onDone, onCancel }: { onDone: () => void; onCanc
       }
       window.setTimeout(onDone, 900);
     } catch (e) {
-      if (e instanceof AppError && (e.status === 403 || e.status === 404 || e.status === 405)) {
+      if (e instanceof AppError && (e.errorCode === 'OWN_RECORD' || e.errorCode === 'ALREADY_ENROLLED')) {
+        // Face is already enrolled on the server; replacing it requires another manager/HR/admin.
+        setError('');
+        setResult({
+          userId: user.userId,
+          userName: user.fullName,
+          photoCount: submittedEntries.length,
+          enrolled: true,
+        });
+        window.setTimeout(onDone, 900);
+      } else if (e instanceof AppError && (e.status === 404 || e.status === 405 || e.errorCode === 'ACCESS_DENIED' || e.errorCode === 'USER_NOT_FOUND')) {
         setError('Self face authentication for regular staff needs backend update 1.6-c7d5cee on api.vinitmobile.com. Until it is deployed, ask your manager, HR, or Admin to enrol your face under Company → Users.');
       } else {
         setError(errorText(e));
