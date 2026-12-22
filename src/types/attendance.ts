@@ -251,9 +251,15 @@ export interface AttendanceRuleInput {
 
 /** POST /attendance/enrol/{userId} response. `matchableBranchNames` absent = older server, says nothing either way. */
 export interface Enrolment {
+  id?: string;
+  userId?: string;
+  userName?: string;
+  photoCount?: number;
+  enrolledAt?: string | null;
+  enrolled?: boolean;
   /** Photos the server refused (dark, blurry, no face, crowded) — `index` into the uploaded order, `reason` server-worded. */
-  rejectedPhotos: { index: number; code: string; reason: string }[];
-  matchableBranchNames: string[] | null;
+  rejectedPhotos?: { index: number; code: string; reason: string }[];
+  matchableBranchNames?: string[] | null;
   /** One kept photo matched against the rest, scored like a punch. Absent on older servers. */
   testMatch?: { passed: boolean; score: number; threshold: number } | null;
 }

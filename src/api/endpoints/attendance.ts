@@ -107,6 +107,15 @@ export const attendanceApi = {
    * record of where it was taken, not a restriction: the face matches at
    * every branch the person holds.
    */
+  myEnrolment: () => unwrap(apiClient.get<ApiResponse<Enrolment>>('/attendance/enrol/me')),
+
+  /** First-time self face registration (saves photos to S3 + embeddings; one-time only). */
+  enrolSelf: (photos: Blob[], branchId?: string) => {
+    const form = new FormData();
+    photos.forEach((b, i) => form.append('photos', b, `face-${i + 1}.jpg`));
+    return unwrap(apiClient.post<ApiResponse<Enrolment>>('/attendance/enrol/me', form, { params: branchId ? { branchId } : undefined, timeout: 60000 }));
+  },
+
   enrolFace: (userId: string, photos: Blob[], branchId?: string) => {
     const form = new FormData();
     photos.forEach((b, i) => form.append('photos', b, `face-${i + 1}.jpg`));

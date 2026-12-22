@@ -106,7 +106,7 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
         </label>
       )}
       <p className="muted" style={{ margin: 0 }}>
-        Face check is enforced: face the camera in good light. If your face is not enrolled yet, ask your manager or HR to enrol it under <b>Company → Users → Enrol face</b> (3–10 photos) so future punches match your face.
+        Face check is enforced: face the camera in good light. Your selfie will be matched against your enrolled face photo.
       </p>
       {camera.view}
       <div className="row">

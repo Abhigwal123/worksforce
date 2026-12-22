@@ -205,7 +205,7 @@ function Enrol({ user, onClose }: { user: UserAccount; onClose: () => void }) {
         <>
           <p>Enrolled.{result.matchableBranchNames && ` Can punch at: ${result.matchableBranchNames.join(', ') || 'no branch'}.`}</p>
           {result.testMatch && <p className={result.testMatch.passed ? undefined : 'error'}>Test match {result.testMatch.passed ? 'passed' : 'failed'} ({result.testMatch.score.toFixed(2)} / {result.testMatch.threshold.toFixed(2)})</p>}
-          {result.rejectedPhotos.map((r) => <p key={r.index} className="error">Photo {r.index + 1}: {r.reason}</p>)}
+          {(result.rejectedPhotos ?? []).map((r) => <p key={r.index} className="error">Photo {r.index + 1}: {r.reason}</p>)}
         </>
       )}
     </Modal>

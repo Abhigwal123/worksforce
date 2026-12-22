@@ -105,7 +105,7 @@ function FaceEnrol({ who, onClose }: { who: Who; onClose: () => void }) {
         <div>
           <p>Enrolled.{result.testMatch && ` Test match ${result.testMatch.passed ? 'passed' : 'failed'} (score ${result.testMatch.score.toFixed(2)}, needs ${result.testMatch.threshold}).`}</p>
           {result.matchableBranchNames && <p className="muted">Recognised at: {result.matchableBranchNames.join(', ') || 'no branch'}</p>}
-          {result.rejectedPhotos.map((r) => <p key={r.index} className="error">Photo {r.index + 1}: {r.reason}</p>)}
+          {(result.rejectedPhotos ?? []).map((r) => <p key={r.index} className="error">Photo {r.index + 1}: {r.reason}</p>)}
         </div>
       )}
       <div className="row end">
