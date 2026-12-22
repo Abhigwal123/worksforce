@@ -84,11 +84,88 @@ export async function fileToJpeg(file: File): Promise<Blob> {
   }
 }
 
-/** Live webcam preview; `capture` grabs one frame. */
-export function useCamera() {
+export interface PhotoQuality {
+  brightness: number;
+  sharpness: number;
+  ok: boolean;
+  tone: 'good' | 'warn';
+  message: string;
+}
+
+/** Measure mean luminance (0-255) and Laplacian variance (sharpness) over the center crop. */
+function measureQuality(source: CanvasImageSource, width: number, height: number): PhotoQuality {
+  const size = 120;
+  const cw = Math.max(1, Math.round(width * 0.55));
+  const ch = Math.max(1, Math.round(height * 0.65));
+  const sx = Math.round((width - cw) / 2);
+  const sy = Math.round((height - ch) / 2);
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(source, sx, sy, cw, ch, 0, 0, size, size);
+  const data = ctx.getImageData(0, 0, size, size).data;
+  const gray = new Float32Array(size * size);
+  let sum = 0;
+  for (let i = 0; i < size * size; i++) {
+    const lum = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    gray[i] = lum;
+    sum += lum;
+  }
+  const brightness = Math.round(sum / (size * size));
+  let lapSum = 0;
+  let lapSq = 0;
+  let n = 0;
+  for (let y = 1; y < size - 1; y++) {
+    for (let x = 1; x < size - 1; x++) {
+      const idx = y * size + x;
+      const lap = -gray[idx - size] - gray[idx - 1] + 4 * gray[idx] - gray[idx + 1] - gray[idx + size];
+      lapSum += lap;
+      lapSq += lap * lap;
+      n++;
+    }
+  }
+  const mean = lapSum / n;
+  const sharpness = Math.round(lapSq / n - mean * mean);
+  if (brightness < 60) {
+    return { brightness, sharpness, ok: false, tone: 'warn', message: 'Too dark — face a light' };
+  }
+  if (brightness > 225) {
+    return { brightness, sharpness, ok: false, tone: 'warn', message: 'Too bright — avoid glare behind you' };
+  }
+  if (sharpness < 38) {
+    return { brightness, sharpness, ok: false, tone: 'warn', message: 'Hold steady — image looks blurry' };
+  }
+  return { brightness, sharpness, ok: true, tone: 'good', message: 'Good light & sharp' };
+}
+
+/** Check brightness and sharpness of a captured JPEG Blob. */
+export async function checkPhotoQuality(blob: Blob): Promise<PhotoQuality> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await new Promise<void>((res, rej) => {
+      img.onload = () => res();
+      img.onerror = () => rej(new Error('Could not inspect photo quality.'));
+    });
+    return measureQuality(img, img.naturalWidth, img.naturalHeight);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export interface CameraGuide {
+  label?: string;
+  showOval?: boolean;
+}
+
+/** Live webcam preview with biometric oval framing, shutter flash, and live light/sharpness check. */
+export function useCamera(guide?: CameraGuide) {
   const ref = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [quality, setQuality] = useState<PhotoQuality | null>(null);
+  const [flash, setFlash] = useState(false);
+
   useEffect(() => {
     let stream: MediaStream | undefined;
     let gone = false;
@@ -117,10 +194,44 @@ export function useCamera() {
     };
   }, []);
 
-  const view = error ? <p className="error">{error}</p> : <video ref={ref} autoPlay playsInline muted onPlaying={() => setReady(true)} />;
+  useEffect(() => {
+    if (!ready || error) return;
+    const id = window.setInterval(() => {
+      const v = ref.current;
+      if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+        try {
+          setQuality(measureQuality(v, v.videoWidth, v.videoHeight));
+        } catch {
+          // ignore transient frame read issues
+        }
+      }
+    }, 550);
+    return () => window.clearInterval(id);
+  }, [ready, error]);
+
+  const showOval = guide?.showOval !== false;
+  const view = error ? (
+    <p className="error">{error}</p>
+  ) : (
+    <div className={`cam-frame ${flash ? 'flash' : ''}`}>
+      <video ref={ref} autoPlay playsInline muted onPlaying={() => setReady(true)} />
+      {showOval && (
+        <div className="cam-oval-wrap">
+          <div className={`cam-oval ${quality ? quality.tone : ''}`} />
+        </div>
+      )}
+      {guide?.label && <span className="cam-pill top-pill">{guide.label}</span>}
+      {ready && quality && (
+        <span className={`cam-pill bottom-pill ${quality.tone}`}>{quality.message}</span>
+      )}
+    </div>
+  );
+
   const capture = () => {
     const v = ref.current!;
+    setFlash(true);
+    window.setTimeout(() => setFlash(false), 300);
     return toJpeg(v, v.videoWidth, v.videoHeight);
   };
-  return { view, ready: ready && !error, capture };
+  return { view, ready: ready && !error, capture, quality };
 }

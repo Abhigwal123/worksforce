@@ -121,6 +121,35 @@ video { max-width:100%; border-radius:12px; background:#000; }
 @keyframes spin { to { transform:rotate(360deg); } }
 p.muted:empty { display:none; }
 
+/* ---- biometric camera & multi-angle face enrolment ---- */
+.cam-frame { position:relative; overflow:hidden; border-radius:14px; background:#0d090a; aspect-ratio:4/3; display:grid; place-items:center; box-shadow:var(--shadow); }
+.cam-frame video { width:100%; height:100%; object-fit:cover; border-radius:0; transform:scaleX(-1); }
+.cam-frame.flash::after { content:""; position:absolute; inset:0; background:#fff; opacity:.75; animation:cam-flash .28s ease-out forwards; pointer-events:none; }
+@keyframes cam-flash { from { opacity:.8; } to { opacity:0; } }
+.cam-oval-wrap { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none; }
+.cam-oval { width:52%; max-width:210px; aspect-ratio:3/4; border-radius:50%; border:2.5px dashed rgb(255 255 255 / .82); box-shadow:0 0 0 999px rgb(13 9 10 / .38); transition:border-color .2s ease; }
+.cam-oval.good { border-style:solid; border-color:#22c55e; box-shadow:0 0 0 999px rgb(13 9 10 / .34), 0 0 18px rgb(34 197 94 / .35); }
+.cam-oval.warn { border-style:solid; border-color:#f59e0b; }
+.cam-pill { position:absolute; left:50%; transform:translateX(-50%); padding:5px 12px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; max-width:92%; overflow:hidden; text-overflow:ellipsis; backdrop-filter:blur(6px); pointer-events:none; }
+.cam-pill.top-pill { top:10px; background:rgb(15 10 11 / .74); color:#fff; letter-spacing:.01em; }
+.cam-pill.bottom-pill { bottom:10px; background:rgb(15 10 11 / .74); color:#fff; }
+.cam-pill.bottom-pill.good { background:rgb(18 122 70 / .9); }
+.cam-pill.bottom-pill.warn { background:rgb(161 92 7 / .92); }
+.angle-grid { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:8px; }
+.angle-slot { position:relative; border:1.5px solid var(--line); border-radius:10px; padding:4px; background:#faf7f6; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10.5px; text-align:center; transition:border-color .15s, box-shadow .15s; }
+.angle-slot:hover:not(:disabled) { border-color:#c9bcbc; box-shadow:var(--shadow); }
+.angle-slot.active { border-color:var(--accent); background:var(--accent-soft); box-shadow:0 0 0 2px rgb(163 29 38 / .15); }
+.angle-slot.done { border-color:var(--good); background:var(--good-soft); }
+.angle-slot.warn { border-color:#d98a0b; background:var(--warn-soft); }
+.angle-slot.bad { border-color:var(--bad); background:var(--bad-soft); }
+.angle-thumb { width:100%; aspect-ratio:1; border-radius:7px; object-fit:cover; background:var(--mute-soft); display:grid; place-items:center; color:var(--muted); font-size:16px; font-weight:700; }
+.angle-badge { position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; display:grid; place-items:center; font-size:10px; font-weight:700; color:#fff; background:var(--good); }
+.angle-badge.warn { background:#d98a0b; }
+.angle-badge.bad { background:var(--bad); }
+.punch-preview { display:flex; align-items:center; gap:12px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:#faf7f6; }
+.punch-preview img { width:56px; height:56px; border-radius:8px; object-fit:cover; border:2px solid var(--good); }
+.punch-preview img.warn { border-color:#d98a0b; }
+
 @media (max-width:900px) { .login { grid-template-columns:1fr; } .login-hero { display:none; } .login-pane .dialog .mobile-logo { display:block; margin-bottom:6px; } }
 @media (max-width:760px) {
   aside { display:none; }

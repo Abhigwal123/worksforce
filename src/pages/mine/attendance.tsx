@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { attendanceApi } from '@/api/endpoints/attendance';
 import { authApi } from '@/api/endpoints/auth';
@@ -7,7 +7,7 @@ import { auth, useCan, useSession } from '@/auth/store';
 import { isTeamOnly } from '@/constants/permissions';
 import type { AttendanceDay, BreakReason, Correction, CorrectionInput, PunchResult, WeekOffSelection } from '@/types/attendance';
 import { errorText, fmt, FormDialog, Load, Page, Pager, Table, thisMonth, today, useAction } from '@/ui';
-import { Card, Dialog, duration, fileToJpeg, hhmm, MonthPicker, monthRange, rupees, StatusChip, useCamera, words } from './shared';
+import { Card, checkPhotoQuality, Dialog, duration, fileToJpeg, hhmm, MonthPicker, monthRange, rupees, StatusChip, useCamera, words, type PhotoQuality } from './shared';
 import { SelfFaceEnrol, useMyEnrolment } from './faceSetup';
 import { Clock, greeting } from './hero';
 
@@ -67,10 +67,11 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
   });
   const enrol = useMyEnrolment();
   const branches = me.data?.branches ?? session.branches;
-  const camera = useCamera();
+  const camera = useCamera({ label: 'Centre your face in the oval', showOval: true });
   const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
   const [reason, setReason] = useState<BreakReason | ''>('');
-  const [photo, setPhoto] = useState<Blob | null>(null);
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string; quality: PhotoQuality } | null>(null);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
   const effectiveBranchId = branchId || (branches.length === 1 ? branches[0].id : '');
   const selectedBranch = branches.find((b) => b.id === effectiveBranchId);
   const missingCoords = !!selectedBranch && (selectedBranch.latitude == null || selectedBranch.longitude == null);
@@ -91,10 +92,17 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
       longitude: at.longitude,
       accuracyMetres: at.accuracy,
       breakReason: currentlyIn ? reason || undefined : undefined,
-      photo: photo!,
+      photo: photo!.blob,
     });
   }, onDone);
-  const keep = (p: Promise<Blob>) => p.then(setPhoto).catch((e) => window.alert(errorText(e)));
+  const keep = (p: Promise<Blob>) =>
+    p
+      .then(async (blob) => {
+        const quality = await checkPhotoQuality(blob);
+        const url = URL.createObjectURL(blob);
+        setPhoto({ blob, url, quality });
+      })
+      .catch((e) => window.alert(errorText(e)));
 
   return (
     <Dialog title={currentlyIn ? 'Punch out' : 'Punch in'} onClose={onClose}>
@@ -153,9 +161,18 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
           </span>
         </label>
       </div>
-      {photo && <p>Photo ready.</p>}
+      {photo && (
+        <div className="punch-preview">
+          <img src={photo.url} alt="Selfie preview" className={photo.quality.ok ? '' : 'warn'} />
+          <div style={{ flex: 1 }}>
+            <b style={{ display: 'block', fontSize: 13 }}>{photo.quality.ok ? 'Selfie ready for face match' : 'Retake recommended'}</b>
+            <span className="muted" style={{ fontSize: 12 }}>{photo.quality.message}</span>
+          </div>
+          <button type="button" onClick={() => setPhoto(null)}>Retake</button>
+        </div>
+      )}
       <button className="primary" disabled={!photo || !effectiveBranchId || missingCoords || needsFaceAuth || punch.isPending} onClick={() => punch.mutate()}>
-        {punch.isPending ? 'Sending…' : currentlyIn ? 'Punch out' : 'Punch in'}
+        {punch.isPending ? 'Matching face & GPS…' : currentlyIn ? 'Verify & punch out' : 'Verify & punch in'}
       </button>
     </Dialog>
   );
@@ -212,7 +229,12 @@ export function MyAttendance() {
           </div>
         )}
       </Load>
-      {result && <p className="chip good" style={{ marginBottom: 14 }}>{result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}</p>}
+      {result && (
+        <p className="chip good" style={{ marginBottom: 14 }}>
+          {result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}
+          {result.matchSimilarity != null ? ` · ${(result.matchSimilarity * 100).toFixed(0)}% face match` : ''}
+        </p>
+      )}
       <Load q={days}>
         {(d) => {
           const rows = [...d.content].sort((a, b) => b.workDate.localeCompare(a.workDate));

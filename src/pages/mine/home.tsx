@@ -115,6 +115,7 @@ function MyToday() {
       {result && (
         <p className="chip good" style={{ marginBottom: 14 }}>
           {result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}
+          {result.matchSimilarity != null ? ` · ${(result.matchSimilarity * 100).toFixed(0)}% face match` : ''}
         </p>
       )}
       {q.error && <p className="error">{String((q.error as Error).message)}</p>}
