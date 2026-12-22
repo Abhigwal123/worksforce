@@ -132,82 +132,127 @@ export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { 
       .catch((e) => window.alert(errorText(e)));
 
   return (
-    <Dialog title={currentlyIn ? 'Punch out' : 'Punch in'} onClose={onClose}>
-      {needsFaceAuth && (
-        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, background: '#fff7ed', border: '1px solid #fdba74' }}>
-          <span style={{ fontSize: 13 }}>Authenticate your face first before punching.</span>
-          {onAuthenticate && <button type="button" className="primary" onClick={onAuthenticate}>Authenticate face</button>}
-        </div>
-      )}
-      {!branches.length && <p className="error">No branch is assigned to you.</p>}
-      <label>
-        <span>Branch *</span>
-        <select value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
-          <option value="">Select…</option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.branchName} ({b.branchCode}){b.latitude == null || b.longitude == null ? ' (no location set)' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
-      {missingCoords && (
-        <p className="error">
-          <b>{selectedBranch!.branchName} ({selectedBranch!.branchCode})</b> has no GPS coordinates yet. An administrator must add Latitude &amp; Longitude under <b>Company → Branches</b> before self-punch can work.
-        </p>
-      )}
-      {selectedBranch && !missingCoords && (
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-          Branch GPS: <code>{Number(selectedBranch.latitude).toFixed(5)}, {Number(selectedBranch.longitude).toFixed(5)}</code>
-          {lastGps && <> · Your GPS: <code>{lastGps.lat.toFixed(5)}, {lastGps.lng.toFixed(5)}</code> (±{Math.round(lastGps.acc)}m)</>}
-        </p>
-      )}
-      {currentlyIn && (
-        <label>
-          <span>Why are you leaving?</span>
-          <select value={reason} onChange={(e) => setReason(e.target.value as BreakReason | '')}>
-            <option value="">Going home for the day</option>
-            {BREAKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
-      )}
-      <p className="muted" style={{ margin: 0 }}>
-        Face check is enforced: face the camera in good light. Your selfie will be matched against your enrolled face photo.
-      </p>
-      {camera.view}
-      <div className="row">
-        <button disabled={!camera.ready} onClick={() => keep(camera.capture())}>Take photo</button>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
-          <input
-            type="file"
-            accept="image/*"
-            capture="user"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) keep(fileToJpeg(f));
-              e.target.value = '';
-            }}
-          />
-          <span style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '6px 12px', background: 'var(--card)' }}>
-            Open phone camera
-          </span>
-        </label>
-      </div>
-      {photo && (
-        <div className="punch-preview">
-          <img src={photo.url} alt="Selfie preview" className={photo.quality.ok ? '' : 'warn'} />
-          <div style={{ flex: 1 }}>
-            <b style={{ display: 'block', fontSize: 13 }}>{photo.quality.ok ? 'Selfie ready for face match' : 'Retake recommended'}</b>
-            <span className="muted" style={{ fontSize: 12 }}>{photo.quality.message}</span>
+    <div className="scanner-overlay" role="dialog" aria-modal="true" aria-label={currentlyIn ? 'Punch out' : 'Punch in'}>
+      <div className="scanner-sheet">
+        <div className="scanner-head">
+          <div>
+            <h2>{currentlyIn ? 'Punch out' : 'Punch in'}</h2>
+            <span className="scanner-sub">
+              {selectedBranch
+                ? `${selectedBranch.branchName} (${selectedBranch.branchCode})`
+                : 'Face & GPS verification'}
+            </span>
           </div>
-          <button type="button" onClick={() => setPhoto(null)}>Retake</button>
+          <button type="button" className="scanner-close" aria-label="Close" disabled={punch.isPending} onClick={onClose}>✕</button>
         </div>
-      )}
-      <button className="primary" disabled={!photo || !effectiveBranchId || missingCoords || needsFaceAuth || punch.isPending} onClick={() => punch.mutate()}>
-        {punch.isPending ? 'Matching face & GPS…' : currentlyIn ? 'Verify & punch out' : 'Verify & punch in'}
-      </button>
-    </Dialog>
+
+        <div className="scanner-stage">
+          {needsFaceAuth && (
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: 12, background: 'rgb(245 158 11 / .2)', border: '1px solid rgb(245 158 11 / .5)' }}>
+              <span style={{ fontSize: 12.5, color: '#fef3c7' }}>Authenticate your face first before punching.</span>
+              {onAuthenticate && <button type="button" className="primary" style={{ padding: '6px 12px', fontSize: 12 }} onClick={onAuthenticate}>Authenticate</button>}
+            </div>
+          )}
+
+          {photo ? (
+            <div className="scanner-captured">
+              <img src={photo.url} alt="Selfie preview" />
+              <span className={`cam-pill bottom-pill ${photo.quality.ok ? 'good' : 'warn'}`}>
+                {photo.quality.ok ? 'Ready to verify' : photo.quality.message}
+              </span>
+              {punch.isPending && (
+                <div className="scanner-verifying">
+                  <div className="spinner" />
+                  <span>Matching face &amp; GPS…</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            camera.view
+          )}
+
+          {!branches.length && <p className="error">No branch is assigned to you.</p>}
+          {branches.length > 1 && (
+            <div className="scanner-branch">
+              <span>Branch</span>
+              <select value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
+                <option value="">Select branch…</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.branchName} ({b.branchCode}){b.latitude == null || b.longitude == null ? ' — no GPS' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {missingCoords && (
+            <p className="error">
+              <b>{selectedBranch!.branchName} ({selectedBranch!.branchCode})</b> has no GPS coordinates yet. Ask an administrator to set them under <b>Company → Branches</b>.
+            </p>
+          )}
+
+          {currentlyIn && (
+            <div className="reason-pills" role="group" aria-label="Reason for leaving">
+              <button type="button" className={reason === '' ? 'active' : ''} onClick={() => setReason('')}>Going home</button>
+              {BREAKS.map(([v, l]) => (
+                <button key={v} type="button" className={reason === v ? 'active' : ''} onClick={() => setReason(v)}>
+                  {l.replace(' (counts as work)', '')}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {selectedBranch && !missingCoords && (
+            <p className="scanner-gps-line">
+              GPS verified against {selectedBranch.branchCode} ({Number(selectedBranch.latitude).toFixed(4)}, {Number(selectedBranch.longitude).toFixed(4)})
+              {lastGps && <> · You: {lastGps.lat.toFixed(4)}, {lastGps.lng.toFixed(4)} (±{Math.round(lastGps.acc)}m)</>}
+            </p>
+          )}
+        </div>
+
+        <div className="scanner-controls">
+          {photo ? (
+            <div className="scanner-confirm">
+              <button type="button" className="retake-btn" disabled={punch.isPending} onClick={() => setPhoto(null)}>Retake</button>
+              <button
+                type="button"
+                className="primary"
+                disabled={!effectiveBranchId || missingCoords || needsFaceAuth || punch.isPending}
+                onClick={() => punch.mutate()}
+              >
+                {punch.isPending ? 'Verifying…' : currentlyIn ? '✓ Verify & punch out' : '✓ Verify & punch in'}
+              </button>
+            </div>
+          ) : (
+            <div className="shutter-row">
+              <label className="cam-alt-btn" style={{ margin: 0 }}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) keep(fileToJpeg(f));
+                    e.target.value = '';
+                  }}
+                />
+                📷 Camera
+              </label>
+              <button
+                type="button"
+                className="shutter-btn"
+                aria-label="Capture selfie"
+                disabled={!camera.ready || needsFaceAuth || missingCoords}
+                onClick={() => keep(camera.capture())}
+              />
+              <span />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
