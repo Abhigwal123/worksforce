@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { attendanceApi } from '@/api/endpoints/attendance';
 import { auth, useSession } from '@/auth/store';
+import { AppError } from '@/types/api';
 import type { Enrolment } from '@/types/attendance';
 import { errorText } from '@/ui';
 import { Logo } from '@/ui/brand';
@@ -9,13 +11,58 @@ import { fileToJpeg, useCamera } from './shared';
 const MIN_SHOTS = 3;
 const MAX_SHOTS = 5;
 
+export type MyEnrolStatus = 'loading' | 'enrolled' | 'not_enrolled' | 'unavailable' | 'error';
+
+/**
+ * Shared query for whether the signed-in user has enrolled their own face yet.
+ * Maps HTTP 404/405 to `unavailable` so older servers without /enrol/me never lock users out silently.
+ */
+export function useMyEnrolment(enabled = true) {
+  const user = useSession();
+  const qc = useQueryClient();
+  const key = ['attendance', 'enrol', 'me', user?.userId] as const;
+  const q = useQuery({
+    queryKey: key,
+    enabled: enabled && !!user,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const res = await attendanceApi.myEnrolment();
+        return { unavailable: false as const, data: res };
+      } catch (e) {
+        if (e instanceof AppError && (e.status === 404 || e.status === 405)) {
+          return { unavailable: true as const, data: null };
+        }
+        throw e;
+      }
+    },
+  });
+
+  let status: MyEnrolStatus = 'loading';
+  if (q.isError) status = 'error';
+  else if (q.data?.unavailable) status = 'unavailable';
+  else if (q.data?.data?.enrolled === true) status = 'enrolled';
+  else if (q.data?.data?.enrolled === false) status = 'not_enrolled';
+
+  const markEnrolled = () => {
+    if (!user) return;
+    qc.setQueryData(key, {
+      unavailable: false as const,
+      data: { ...(q.data?.data ?? { userId: user.userId, userName: user.fullName, photoCount: 0 }), enrolled: true },
+    });
+  };
+
+  return { status, data: q.data?.data ?? null, refetch: q.refetch, markEnrolled };
+}
+
 /**
  * First-time self face registration screen.
  * Captures 3-5 selfie photos and uploads them to POST /attendance/enrol/me
  * (stored in S3/Tigris + face embeddings). Once enrolled, every self punch
  * matches against this face.
  */
-export function SelfFaceEnrol({ onDone }: { onDone: () => void }) {
+export function SelfFaceEnrol({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
   const user = useSession()!;
   const camera = useCamera();
   const [branchId, setBranchId] = useState(
@@ -63,18 +110,22 @@ export function SelfFaceEnrol({ onDone }: { onDone: () => void }) {
       }
       window.setTimeout(onDone, 900);
     } catch (e) {
-      setError(errorText(e));
+      if (e instanceof AppError && (e.status === 404 || e.status === 405)) {
+        setError('Self face authentication is not live on this server yet (deploy backend 1.6-c7d5cee), or ask HR/admin to enrol your face under Company → Users.');
+      } else {
+        setError(errorText(e));
+      }
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="login">
+    <div className="login" style={onCancel ? { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,0.55)' } : undefined}>
       <div className="dialog" style={{ width: 'min(480px, 100%)' }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <Logo height={38} />
-          <button type="button" onClick={auth.signOut}>Sign out</button>
+          {onCancel ? <button type="button" onClick={onCancel}>Close</button> : <button type="button" onClick={auth.signOut}>Sign out</button>}
         </div>
         <h2>Set up face verification</h2>
         <p className="muted" style={{ margin: 0 }}>

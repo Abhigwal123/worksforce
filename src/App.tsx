@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { attendanceApi } from '@/api/endpoints/attendance';
+import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/api/endpoints/auth';
 import { ChangePassword, Login } from '@/auth/Login';
 import { auth, useSession } from '@/auth/store';
 import { isKioskAccount, isTeamOnly } from '@/constants/permissions';
-import { SelfFaceEnrol } from '@/pages/mine/faceSetup';
-import { AppError } from '@/types/api';
+import { SelfFaceEnrol, useMyEnrolment } from '@/pages/mine/faceSetup';
 import { GROUPS, mayOpen, SCREENS } from '@/screens';
 import { Avatar, GroupIcon, Logo } from '@/ui/brand';
 
@@ -52,25 +50,11 @@ export function App() {
  */
 function FaceGate({ children }: { children: React.ReactNode }) {
   const user = useSession()!;
-  const qc = useQueryClient();
   const needsCheck = !user.systemRole && !isKioskAccount(user.permissions) && !isTeamOnly(user.permissions, user.hasEmployeeRecord);
-  const q = useQuery({
-    queryKey: ['attendance', 'enrol', 'me', user.userId],
-    enabled: needsCheck,
-    staleTime: 5 * 60_000,
-    retry: false,
-    queryFn: async () => {
-      try {
-        return await attendanceApi.myEnrolment();
-      } catch (e) {
-        if (e instanceof AppError && (e.status === 404 || e.status === 405)) return null;
-        throw e;
-      }
-    },
-  });
+  const enrol = useMyEnrolment(needsCheck);
 
   if (!needsCheck) return <>{children}</>;
-  if (q.isPending) {
+  if (enrol.status === 'loading') {
     return (
       <div className="login">
         <div className="dialog" style={{ textAlign: 'center' }}>
@@ -80,12 +64,8 @@ function FaceGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (q.data && q.data.enrolled === false) {
-    return (
-      <SelfFaceEnrol
-        onDone={() => void qc.setQueryData(['attendance', 'enrol', 'me', user.userId], { ...q.data, enrolled: true })}
-      />
-    );
+  if (enrol.status === 'not_enrolled') {
+    return <SelfFaceEnrol onDone={enrol.markEnrolled} />;
   }
   return <>{children}</>;
 }

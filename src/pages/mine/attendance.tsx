@@ -8,6 +8,7 @@ import { isTeamOnly } from '@/constants/permissions';
 import type { AttendanceDay, BreakReason, Correction, CorrectionInput, PunchResult, WeekOffSelection } from '@/types/attendance';
 import { errorText, fmt, FormDialog, Load, Page, Pager, Table, thisMonth, today, useAction } from '@/ui';
 import { Card, Dialog, duration, fileToJpeg, hhmm, MonthPicker, monthRange, rupees, StatusChip, useCamera, words } from './shared';
+import { SelfFaceEnrol, useMyEnrolment } from './faceSetup';
 import { Clock, greeting } from './hero';
 
 const BREAKS: [BreakReason, string][] = [['LUNCH', 'Lunch'], ['PERSONAL', 'Personal'], ['OFFICIAL', 'Official work (counts as work)']];
@@ -52,7 +53,7 @@ const locate = async () => {
   }
 };
 
-export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void }) {
+export function PunchDialog({ currentlyIn, onClose, onDone, onAuthenticate }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void; onAuthenticate?: () => void }) {
   const session = useSession()!;
   // Fetch fresh branch GPS coordinates so an admin adding coordinates never stays stale in sessionStorage.
   const me = useQuery({
@@ -64,22 +65,28 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
     },
     staleTime: 0,
   });
+  const enrol = useMyEnrolment();
   const branches = me.data?.branches ?? session.branches;
   const camera = useCamera();
   const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
   const [reason, setReason] = useState<BreakReason | ''>('');
   const [photo, setPhoto] = useState<Blob | null>(null);
-  const selectedBranch = branches.find((b) => b.id === branchId);
+  const effectiveBranchId = branchId || (branches.length === 1 ? branches[0].id : '');
+  const selectedBranch = branches.find((b) => b.id === effectiveBranchId);
   const missingCoords = !!selectedBranch && (selectedBranch.latitude == null || selectedBranch.longitude == null);
+  const needsFaceAuth = enrol.status === 'not_enrolled';
   const punch = useAction(async () => {
+    if (needsFaceAuth) {
+      throw new Error('Authenticate your face first before punching in or out.');
+    }
     if (missingCoords) {
-      throw new Error(`${selectedBranch!.branchName} has no GPS coordinates set. Ask an administrator to set Latitude & Longitude under Company → Branches.`);
+      throw new Error(`${selectedBranch!.branchName} (${selectedBranch!.branchCode}) has no GPS coordinates set. Ask an administrator to set Latitude & Longitude under Company → Branches.`);
     }
     // They may have punched on the shop tablet meanwhile; "in" would then record an "out".
     if (isIn(await fetchToday()) !== currentlyIn) throw new Error('Your attendance has changed. Close this and check it again.');
     const at = await locate();
     return attendanceApi.punchSelf({
-      branchId,
+      branchId: effectiveBranchId,
       latitude: at.latitude,
       longitude: at.longitude,
       accuracyMetres: at.accuracy,
@@ -91,21 +98,27 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
 
   return (
     <Dialog title={currentlyIn ? 'Punch out' : 'Punch in'} onClose={onClose}>
+      {needsFaceAuth && (
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, background: '#fff7ed', border: '1px solid #fdba74' }}>
+          <span style={{ fontSize: 13 }}>Authenticate your face first before punching.</span>
+          {onAuthenticate && <button type="button" className="primary" onClick={onAuthenticate}>Authenticate face</button>}
+        </div>
+      )}
       {!branches.length && <p className="error">No branch is assigned to you.</p>}
       <label>
         <span>Branch *</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <select value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Select…</option>
           {branches.map((b) => (
             <option key={b.id} value={b.id}>
-              {b.branchName}{b.latitude == null || b.longitude == null ? ' (no location set)' : ''}
+              {b.branchName} ({b.branchCode}){b.latitude == null || b.longitude == null ? ' (no location set)' : ''}
             </option>
           ))}
         </select>
       </label>
       {missingCoords && (
         <p className="error">
-          This branch has no GPS coordinates yet. An administrator must add Latitude &amp; Longitude under <b>Company → Branches</b> before self-punch can work.
+          <b>{selectedBranch!.branchName} ({selectedBranch!.branchCode})</b> has no GPS coordinates yet. An administrator must add Latitude &amp; Longitude under <b>Company → Branches</b> before self-punch can work.
         </p>
       )}
       {currentlyIn && (
@@ -141,7 +154,7 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
         </label>
       </div>
       {photo && <p>Photo ready.</p>}
-      <button className="primary" disabled={!photo || !branchId || missingCoords || punch.isPending} onClick={() => punch.mutate()}>
+      <button className="primary" disabled={!photo || !effectiveBranchId || missingCoords || needsFaceAuth || punch.isPending} onClick={() => punch.mutate()}>
         {punch.isPending ? 'Sending…' : currentlyIn ? 'Punch out' : 'Punch in'}
       </button>
     </Dialog>
@@ -152,11 +165,14 @@ export function MyAttendance() {
   const [month, setMonth] = useState(thisMonth);
   const { from, to } = monthRange(month);
   const [punching, setPunching] = useState(false);
+  const [authenticating, setAuthenticating] = useState(false);
   const [result, setResult] = useState<PunchResult | null>(null);
   const [open, setOpen] = useState<AttendanceDay | null>(null);
   const now = useQuery({ queryKey: ['attendance', 'me', 'now', today()], queryFn: async () => ({ row: await fetchToday() }) });
   const days = useQuery({ queryKey: ['attendance', 'me', from, to], queryFn: () => attendanceApi.myAttendance({ from, to, size: 40 }) });
   const holidays = useQuery({ queryKey: ['holidays', from, to], queryFn: () => attendanceApi.holidays({ from, to }) });
+  const enrol = useMyEnrolment();
+  const needsFaceAuth = enrol.status === 'not_enrolled';
 
   return (
     <Page title="My attendance" actions={<MonthPicker month={month} onChange={setMonth} />}>
@@ -170,9 +186,29 @@ export function MyAttendance() {
                 <div><small>Today</small><b>{row ? <StatusChip code={row.dayStatus} /> : 'Not marked'}</b></div>
                 <div><small>First in</small><b>{hhmm(row?.firstIn)}</b></div>
                 <div><small>Last out</small><b>{hhmm(row?.lastOut)}</b></div>
+                <div>
+                  <small>Face ID</small>
+                  <b>
+                    {enrol.status === 'loading' ? '…' : enrol.status === 'enrolled' ? <span className="chip good">Verified</span> : enrol.status === 'not_enrolled' ? <span className="chip warn">Not set up</span> : 'Pending server'}
+                  </b>
+                </div>
               </div>
             </div>
-            <button className="pulse" onClick={() => (setResult(null), setPunching(true))}>{isIn(row) ? '⏹ Punch out' : '▶ Punch in'}</button>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
+              {enrol.status !== 'enrolled' && (
+                <button type="button" className={needsFaceAuth ? 'pulse' : undefined} onClick={() => setAuthenticating(true)}>
+                  Authenticate face
+                </button>
+              )}
+              <button
+                className={needsFaceAuth ? undefined : 'pulse'}
+                disabled={needsFaceAuth}
+                title={needsFaceAuth ? 'Authenticate your face first before punching' : undefined}
+                onClick={() => (setResult(null), setPunching(true))}
+              >
+                {isIn(row) ? '⏹ Punch out' : '▶ Punch in'}
+              </button>
+            </div>
           </div>
         )}
       </Load>
@@ -208,13 +244,28 @@ export function MyAttendance() {
         }}
       </Load>
       {!!holidays.data?.length && <p className="muted">Holidays: {holidays.data.map((h) => `${h.holidayDate} ${h.name}`).join(', ')}</p>}
+      {authenticating && (
+        <SelfFaceEnrol
+          onCancel={() => setAuthenticating(false)}
+          onDone={() => {
+            enrol.markEnrolled();
+            setAuthenticating(false);
+          }}
+        />
+      )}
       {punching && now.data && (
         <PunchDialog
           currentlyIn={isIn(now.data.row)}
           onClose={() => setPunching(false)}
+          onAuthenticate={() => {
+            setPunching(false);
+            setAuthenticating(true);
+          }}
           onDone={(r) => {
             setPunching(false);
             setResult(r);
+            void now.refetch();
+            void days.refetch();
           }}
         />
       )}

@@ -11,6 +11,7 @@ import type { PunchResult } from '@/types/attendance';
 import type { NotificationItem } from '@/types/engagementFeed';
 import { fmt, Load, Page, Pager, Table, today, useAction } from '@/ui';
 import { fetchToday, isIn, PunchDialog } from './attendance';
+import { SelfFaceEnrol, useMyEnrolment } from './faceSetup';
 import { Card, duration, hhmm, StatusChip, words } from './shared';
 import { Clock, greeting } from './hero';
 
@@ -50,10 +51,13 @@ function TeamToday() {
 function MyToday() {
   const user = useSession()!;
   const [punching, setPunching] = useState(false);
+  const [authenticating, setAuthenticating] = useState(false);
   const [result, setResult] = useState<PunchResult | null>(null);
   const q = useQuery({ queryKey: ['attendance', 'me', 'today', today()], queryFn: fetchToday });
+  const enrol = useMyEnrolment();
   const row = q.data;
   const currentlyIn = isIn(row);
+  const needsFaceAuth = enrol.status === 'not_enrolled';
   return (
     <>
       <div className="hero">
@@ -69,12 +73,28 @@ function MyToday() {
             <div><small>Last out</small><b>{row?.missingOut ? 'Missing' : hhmm(row?.lastOut)}</b></div>
             <div><small>Worked</small><b>{row ? duration(row.productiveMinutes) : '—'}</b></div>
             <div><small>Punches</small><b>{row?.punches?.length ?? 0}</b></div>
+            <div>
+              <small>Face ID</small>
+              <b>
+                {enrol.status === 'loading' ? '…' : enrol.status === 'enrolled' ? <span className="chip good">Verified</span> : enrol.status === 'not_enrolled' ? <span className="chip warn">Not set up</span> : 'Pending server'}
+              </b>
+            </div>
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
+          {enrol.status !== 'enrolled' && (
+            <button
+              type="button"
+              className={needsFaceAuth ? 'pulse' : undefined}
+              onClick={() => setAuthenticating(true)}
+            >
+              Authenticate face
+            </button>
+          )}
           <button
-            className="pulse"
-            disabled={q.isPending}
+            className={needsFaceAuth ? undefined : 'pulse'}
+            disabled={q.isPending || needsFaceAuth}
+            title={needsFaceAuth ? 'Authenticate your face first before punching' : undefined}
             onClick={() => (setResult(null), setPunching(true))}
           >
             {currentlyIn ? '⏹ Punch out' : '▶ Punch in'}
@@ -82,16 +102,39 @@ function MyToday() {
           <Link to="/my-attendance">Full history &amp; corrections →</Link>
         </div>
       </div>
+      {needsFaceAuth && (
+        <p className="chip warn" style={{ marginBottom: 14 }}>
+          Authenticate your face first to enable daily punch in/out.
+        </p>
+      )}
+      {enrol.status === 'unavailable' && (
+        <p className="muted" style={{ marginBottom: 14 }}>
+          Self face setup is waiting on the backend update (<code>1.6-c7d5cee</code>) on <code>api.vinitmobile.com</code>.
+        </p>
+      )}
       {result && (
         <p className="chip good" style={{ marginBottom: 14 }}>
           {result.message ?? `${result.punchType} recorded at ${hhmm(result.punchedAt)}`}
         </p>
       )}
       {q.error && <p className="error">{String((q.error as Error).message)}</p>}
+      {authenticating && (
+        <SelfFaceEnrol
+          onCancel={() => setAuthenticating(false)}
+          onDone={() => {
+            enrol.markEnrolled();
+            setAuthenticating(false);
+          }}
+        />
+      )}
       {punching && (
         <PunchDialog
           currentlyIn={currentlyIn}
           onClose={() => setPunching(false)}
+          onAuthenticate={() => {
+            setPunching(false);
+            setAuthenticating(true);
+          }}
           onDone={(r) => {
             setPunching(false);
             setResult(r);
