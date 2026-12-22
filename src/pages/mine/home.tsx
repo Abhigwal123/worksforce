@@ -127,7 +127,7 @@ function MyToday() {
             title={needsFaceAuth ? 'Authenticate your face first before punching' : undefined}
             onClick={() => (setResult(null), setPunching(true))}
           >
-            {currentlyIn ? '⏹ Punch out' : '▶ Punch in'}
+            {needsFaceAuth ? '🔒 Punch in' : currentlyIn ? '⏹ Punch out' : '▶ Punch in'}
           </button>
           <Link to="/my-attendance">Full history &amp; corrections →</Link>
         </div>

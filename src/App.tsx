@@ -4,8 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/api/endpoints/auth';
 import { ChangePassword, Login } from '@/auth/Login';
 import { auth, useSession } from '@/auth/store';
-import { isKioskAccount, isTeamOnly } from '@/constants/permissions';
-import { SelfFaceEnrol, useMyEnrolment } from '@/pages/mine/faceSetup';
+import { isKioskAccount } from '@/constants/permissions';
 import { GROUPS, mayOpen, SCREENS } from '@/screens';
 import { Avatar, GroupIcon, Logo } from '@/ui/brand';
 
@@ -34,40 +33,13 @@ export function App() {
   // No screen is rendered without a signed-in account.
   if (!user) return <Login />;
   if (user.mustChangePassword) return <ChangePassword forced />;
+  // Employees go straight to their dashboard after login; the Authenticate face button
+  // sits right next to Punch in on /home and /my-attendance (server enforces FACE_NOT_ENROLLED).
   return (
-    <FaceGate>
-      <BrowserRouter>
-        <Shell />
-      </BrowserRouter>
-    </FaceGate>
+    <BrowserRouter>
+      <Shell />
+    </BrowserRouter>
   );
-}
-
-/**
- * First-time face setup gate: for ordinary staff accounts with an employee record,
- * checks GET /attendance/enrol/me and captures their face once before opening the app.
- * Fails open on 404/405 so older servers without /enrol/me never lock anyone out.
- */
-function FaceGate({ children }: { children: React.ReactNode }) {
-  const user = useSession()!;
-  const needsCheck = !user.systemRole && !isKioskAccount(user.permissions) && !isTeamOnly(user.permissions, user.hasEmployeeRecord);
-  const enrol = useMyEnrolment(needsCheck);
-
-  if (!needsCheck) return <>{children}</>;
-  if (enrol.status === 'loading') {
-    return (
-      <div className="login">
-        <div className="dialog" style={{ textAlign: 'center' }}>
-          <Logo height={42} />
-          <p className="muted">Checking face verification…</p>
-        </div>
-      </div>
-    );
-  }
-  if (enrol.status === 'not_enrolled') {
-    return <SelfFaceEnrol onDone={enrol.markEnrolled} />;
-  }
-  return <>{children}</>;
 }
 
 function Shell() {
