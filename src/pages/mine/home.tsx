@@ -95,6 +95,7 @@ function MyToday() {
           onDone={(r) => {
             setPunching(false);
             setResult(r);
+            void q.refetch();
           }}
         />
       )}

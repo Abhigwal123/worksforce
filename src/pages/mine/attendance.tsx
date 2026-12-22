@@ -19,8 +19,8 @@ export function OwnAttendance({ children }: { children: ReactNode }) {
 }
 
 const sortedPunches = (d?: AttendanceDay) => [...(d?.punches ?? [])].sort((a, b) => a.punchedAt.localeCompare(b.punchedAt) || a.sequenceNo - b.sequenceNo);
-export const isIn = (d?: AttendanceDay) => sortedPunches(d).at(-1)?.punchType === 'IN';
-export const fetchToday = async () => (await attendanceApi.myAttendance({ from: today(), to: today() })).content.find((d) => d.workDate === today());
+export const isIn = (d?: AttendanceDay | null) => sortedPunches(d ?? undefined).at(-1)?.punchType === 'IN';
+export const fetchToday = async (): Promise<AttendanceDay | null> => (await attendanceApi.myAttendance({ from: today(), to: today() })).content.find((d) => d.workDate === today()) ?? null;
 
 const geoErrorMessage = (err: GeolocationPositionError) => {
   if (err.code === err.PERMISSION_DENIED) return 'Location permission was denied. Allow location access in your browser site settings and try again.';
