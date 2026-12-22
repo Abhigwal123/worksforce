@@ -7,7 +7,7 @@ import { auth, useCan, useSession } from '@/auth/store';
 import { isTeamOnly } from '@/constants/permissions';
 import type { AttendanceDay, BreakReason, Correction, CorrectionInput, PunchResult, WeekOffSelection } from '@/types/attendance';
 import { errorText, fmt, FormDialog, Load, Page, Pager, Table, thisMonth, today, useAction } from '@/ui';
-import { Card, Dialog, duration, hhmm, MonthPicker, monthRange, rupees, StatusChip, useCamera, words } from './shared';
+import { Card, Dialog, duration, fileToJpeg, hhmm, MonthPicker, monthRange, rupees, StatusChip, useCamera, words } from './shared';
 import { Clock, greeting } from './hero';
 
 const BREAKS: [BreakReason, string][] = [['LUNCH', 'Lunch'], ['PERSONAL', 'Personal'], ['OFFICIAL', 'Official work (counts as work)']];
@@ -123,6 +123,22 @@ export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boo
       {camera.view}
       <div className="row">
         <button disabled={!camera.ready} onClick={() => keep(camera.capture())}>Take photo</button>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+          <input
+            type="file"
+            accept="image/*"
+            capture="user"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) keep(fileToJpeg(f));
+              e.target.value = '';
+            }}
+          />
+          <span style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '6px 12px', background: 'var(--card)' }}>
+            Open phone camera
+          </span>
+        </label>
       </div>
       {photo && <p>Photo ready.</p>}
       <button className="primary" disabled={!photo || !branchId || missingCoords || punch.isPending} onClick={() => punch.mutate()}>

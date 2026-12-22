@@ -4,7 +4,7 @@ import { auth, useSession } from '@/auth/store';
 import type { Enrolment } from '@/types/attendance';
 import { errorText } from '@/ui';
 import { Logo } from '@/ui/brand';
-import { useCamera } from './shared';
+import { fileToJpeg, useCamera } from './shared';
 
 const MIN_SHOTS = 3;
 const MAX_SHOTS = 5;
@@ -93,6 +93,28 @@ export function SelfFaceEnrol({ onDone }: { onDone: () => void }) {
           <button type="button" disabled={!camera.ready || busy || shots.length >= MAX_SHOTS} onClick={() => void capture()}>
             Capture photo ({shots.length}/{MIN_SHOTS})
           </button>
+          <label style={{ display: 'inline-flex', alignItems: 'center', margin: 0, cursor: busy || shots.length >= MAX_SHOTS ? 'default' : 'pointer' }}>
+            <input
+              type="file"
+              accept="image/*"
+              capture="user"
+              disabled={busy || shots.length >= MAX_SHOTS}
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) {
+                  setError('');
+                  void fileToJpeg(f)
+                    .then((blob) => setShots((old) => [...old, { blob, url: URL.createObjectURL(blob) }]))
+                    .catch((err) => setError(errorText(err)));
+                }
+                e.target.value = '';
+              }}
+            />
+            <span style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '6px 12px', background: 'var(--card)' }}>
+              Open phone camera
+            </span>
+          </label>
           {shots.length > 0 && (
             <button type="button" disabled={busy} onClick={resetShots}>Retake all</button>
           )}

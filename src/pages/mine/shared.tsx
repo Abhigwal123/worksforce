@@ -68,6 +68,22 @@ function toJpeg(source: CanvasImageSource, width: number, height: number) {
   return new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not read the picture'))), 'image/jpeg', 0.9));
 }
 
+/** Convert an image File (from native phone camera fallback) to a resized JPEG Blob. */
+export async function fileToJpeg(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await new Promise<void>((res, rej) => {
+      img.onload = () => res();
+      img.onerror = () => rej(new Error('Could not read the selected photo.'));
+    });
+    return await toJpeg(img, img.naturalWidth, img.naturalHeight);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** Live webcam preview; `capture` grabs one frame. */
 export function useCamera() {
   const ref = useRef<HTMLVideoElement>(null);
@@ -77,13 +93,22 @@ export function useCamera() {
     let stream: MediaStream | undefined;
     let gone = false;
     const stop = () => stream?.getTracks().forEach((t) => t.stop());
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Live camera preview is unavailable here. Use the camera button below to take a selfie.');
+      return;
+    }
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } } });
         if (gone) return stop();
         if (ref.current) ref.current.srcObject = stream;
-      } catch {
-        setError('The camera could not be opened. Allow camera access in the browser.');
+      } catch (err) {
+        const name = (err as DOMException)?.name;
+        if (name === 'NotAllowedError') {
+          setError('Camera permission is blocked in your browser. Allow camera access in site settings (lock icon in address bar), or use the camera button below.');
+        } else {
+          setError('Live camera preview could not be opened. Use the camera button below to take a selfie.');
+        }
       }
     })();
     return () => {
