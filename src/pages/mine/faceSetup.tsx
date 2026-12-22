@@ -31,7 +31,7 @@ export function useMyEnrolment(enabled = true) {
         const res = await attendanceApi.myEnrolment();
         return { unavailable: false as const, data: res };
       } catch (e) {
-        if (e instanceof AppError && (e.status === 404 || e.status === 405)) {
+        if (e instanceof AppError && (e.status === 403 || e.status === 404 || e.status === 405)) {
           return { unavailable: true as const, data: null };
         }
         throw e;
@@ -100,8 +100,21 @@ export function SelfFaceEnrol({ onDone, onCancel }: { onDone: () => void; onCanc
     setBusy(true);
     setError('');
     setRejected([]);
+    const blobs = shots.map((s) => s.blob);
+    const chosenBranch = branchId || undefined;
+    const canEnrolSelfById = user.systemRole || user.permissions.includes('ATTENDANCE.ENROL');
     try {
-      const res = await attendanceApi.enrolSelf(shots.map((s) => s.blob), branchId || undefined);
+      let res: Enrolment;
+      try {
+        res = await attendanceApi.enrolSelf(blobs, chosenBranch);
+      } catch (e) {
+        if (canEnrolSelfById && e instanceof AppError && (e.status === 403 || e.status === 404 || e.status === 405)) {
+          // Older live server (1.5-0a5b36e) routes /enrol/me to /enrol/{userId}; managers/HR/admin can enrol themselves directly.
+          res = await attendanceApi.enrolFace(user.userId, blobs, chosenBranch);
+        } else {
+          throw e;
+        }
+      }
       setResult(res);
       if (res.rejectedPhotos?.length) setRejected(res.rejectedPhotos);
       if (res.testMatch && !res.testMatch.passed) {
@@ -110,8 +123,8 @@ export function SelfFaceEnrol({ onDone, onCancel }: { onDone: () => void; onCanc
       }
       window.setTimeout(onDone, 900);
     } catch (e) {
-      if (e instanceof AppError && (e.status === 404 || e.status === 405)) {
-        setError('Self face authentication is not live on this server yet (deploy backend 1.6-c7d5cee), or ask HR/admin to enrol your face under Company → Users.');
+      if (e instanceof AppError && (e.status === 403 || e.status === 404 || e.status === 405)) {
+        setError('Self face authentication for regular staff needs backend update 1.6-c7d5cee on api.vinitmobile.com. Until it is deployed, ask your manager, HR, or Admin to enrol your face under Company → Users.');
       } else {
         setError(errorText(e));
       }
