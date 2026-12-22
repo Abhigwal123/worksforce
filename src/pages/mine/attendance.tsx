@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { attendanceApi } from '@/api/endpoints/attendance';
+import { authApi } from '@/api/endpoints/auth';
 import { leaveApi } from '@/api/endpoints/leave';
 import { auth, useCan, useSession } from '@/auth/store';
 import { isTeamOnly } from '@/constants/permissions';
@@ -52,7 +53,18 @@ const locate = async () => {
 };
 
 export function PunchDialog({ currentlyIn, onClose, onDone }: { currentlyIn: boolean; onClose: () => void; onDone: (r: PunchResult) => void }) {
-  const branches = useSession()!.branches;
+  const session = useSession()!;
+  // Fetch fresh branch GPS coordinates so an admin adding coordinates never stays stale in sessionStorage.
+  const me = useQuery({
+    queryKey: ['auth', 'me', session.userId],
+    queryFn: async () => {
+      const fresh = await authApi.me();
+      auth.patch({ branches: fresh.branches });
+      return fresh;
+    },
+    staleTime: 0,
+  });
+  const branches = me.data?.branches ?? session.branches;
   const camera = useCamera();
   const [branchId, setBranchId] = useState(() => (branches.length === 1 ? branches[0].id : branches.find((b) => b.id === auth.workingBranch())?.id ?? ''));
   const [reason, setReason] = useState<BreakReason | ''>('');
