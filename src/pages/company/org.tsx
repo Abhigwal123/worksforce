@@ -291,7 +291,7 @@ export function Devices() {
       <Load q={devices}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No devices."
               columns={[

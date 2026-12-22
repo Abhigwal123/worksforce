@@ -56,7 +56,7 @@ export function Users() {
       <Load q={users}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No users found."
               columns={[

@@ -35,7 +35,7 @@ export function HrOverview() {
       <h3>Recent activity</h3>
       <Load q={activity}>{(d) => (
         <>
-          <Table rows={d.content} columns={[
+          <Table paginate={false} rows={d.content} columns={[
             { head: 'When', cell: (a) => fmt(a.occurredAt) },
             { head: 'Who', cell: (a) => `${a.actorName ?? '—'}${a.actorRole ? ` (${a.actorRole})` : ''}` },
             { head: 'Action', cell: (a) => nice(a.action) },
@@ -69,7 +69,7 @@ function Invoices({ who, from, to, onClose }: { who: Person; from: string; to: s
     <Modal title={`Invoices: ${who.name}`} onClose={onClose}>
       <Load q={q}>{(d) => (
         <>
-          <Table rows={d.content} empty="No invoices." columns={[
+          <Table paginate={false} rows={d.content} empty="No invoices." columns={[
             { head: 'Invoice', cell: (i) => i.invoiceNo },
             { head: 'Date', cell: (i) => i.invoiceDate },
             { head: 'Branch', cell: (i) => fmt(i.branchCode) },
@@ -120,7 +120,7 @@ function Entries({ who, from, to, onClose }: { who: Person; from: string; to: st
     <Modal title={`Incentive: ${who.name}`} onClose={onClose}>
       <Load q={q}>{(d) => (
         <>
-          <Table rows={d.content} empty="No entries." columns={[
+          <Table paginate={false} rows={d.content} empty="No entries." columns={[
             { head: 'Date', cell: (e) => e.entryDate },
             { head: 'Type', cell: (e) => nice(e.entryType) },
             { head: 'Invoice', cell: (e) => fmt(e.invoiceNo) },

@@ -76,7 +76,7 @@ export function BranchStockPage() {
                 {(d) => (
                   <>
                     <p className="muted">{d.inStockItems} items in stock, {d.outOfStockItems} sold out{d.syncedAt ? <> · updated {fmt(d.syncedAt)}</> : null}</p>
-                    <Table
+                    <Table paginate={false}
                       rows={d.items}
                       empty="No items."
                       columns={[

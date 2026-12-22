@@ -250,7 +250,7 @@ function Failures() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No failed matches."
               columns={[

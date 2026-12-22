@@ -80,7 +80,7 @@ function Requests({ team }: { team: boolean }) {
       </div>
       <Load q={q}>{(d) => (
         <>
-          <Table rows={d.content} empty="No leave requests." columns={[
+          <Table paginate={false} rows={d.content} empty="No leave requests." columns={[
             ...(team ? [{ head: 'Person', cell: (r: LeaveRequest) => fmt(r.employeeName) }] : []),
             { head: 'Type', cell: (r) => fmt(r.leaveTypeName) },
             { head: 'Dates', cell: (r) => (r.fromDate === r.toDate ? `${r.fromDate}${r.halfDayPart ? ` (${nice(r.halfDayPart)})` : ''}` : `${r.fromDate} to ${r.toDate}`) },

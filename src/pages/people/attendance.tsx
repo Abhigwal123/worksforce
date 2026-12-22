@@ -268,7 +268,7 @@ export function Register() {
       </div>
       <Load q={q}>{(d) => (
         <>
-          <Table rows={d.content} empty="No records." columns={[
+          <Table paginate={false} rows={d.content} empty="No records." columns={[
             { head: 'Date', cell: (r) => r.workDate },
             { head: 'Name', cell: (r) => <button className="link" onClick={() => setDay(r)}>{r.userName ?? r.userId}</button> },
             { head: 'Branch', cell: (r) => fmt(r.branchName) },

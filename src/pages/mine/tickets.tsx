@@ -238,7 +238,7 @@ export function Tickets() {
           return (
             <>
               {waiting > 0 && <p>{waiting} resolved ticket(s) waiting for your confirmation.</p>}
-              <Table<Ticket>
+              <Table<Ticket> paginate={false}
                 rows={rows}
                 empty="No tickets."
                 columns={[

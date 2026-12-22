@@ -56,7 +56,7 @@ function UploadDialog({ target, title, onClose }: { target: UploadTarget; title:
       <Load q={history}>
         {(h) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={h.content}
               columns={[
                 { head: 'File', cell: (b) => b.fileName },

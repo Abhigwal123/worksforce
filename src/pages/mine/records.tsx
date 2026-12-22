@@ -60,7 +60,7 @@ export function MyIncentive() {
       <Load q={entries}>
         {(d) => (
           <>
-            <Table<IncentiveEntry>
+            <Table<IncentiveEntry> paginate={false}
               rows={d.content}
               empty="No incentive this month."
               columns={[

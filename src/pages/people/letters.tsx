@@ -32,11 +32,11 @@ export function IssueLetter({ employeeId, onClose }: { employeeId?: string; onCl
   );
 }
 
-export function LetterTable({ rows }: { rows: IssuedLetter[] }) {
+export function LetterTable({ rows, paginate = true }: { rows: IssuedLetter[]; paginate?: boolean }) {
   const can = useCan();
   const run = useRun();
   return (
-    <Table rows={rows} empty="No letters." columns={[
+    <Table paginate={paginate} rows={rows} empty="No letters." columns={[
       { head: 'Number', cell: (l) => l.letterNumber },
       { head: 'Type', cell: (l) => nice(l.letterType) },
       { head: 'Recipient', cell: (l) => l.recipientName },
@@ -81,7 +81,7 @@ export function Letters() {
       </div>
       <Load q={q}>{(d) => (
         <>
-          <LetterTable rows={d.content} />
+          <LetterTable paginate={false} rows={d.content} />
           <Pager page={page} totalPages={d.totalPages} onPage={setPage} />
         </>
       )}</Load>

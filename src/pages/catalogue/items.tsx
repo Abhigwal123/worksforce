@@ -170,7 +170,7 @@ export function ItemsPage() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No items found."
               columns={[
@@ -293,7 +293,7 @@ function PriceHistory({ itemId }: { itemId: string }) {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No price changes."
               columns={[

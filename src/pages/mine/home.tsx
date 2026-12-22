@@ -291,7 +291,7 @@ export function Notifications() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table<NotificationItem>
+            <Table<NotificationItem> paginate={false}
               rows={d.content}
               columns={[
                 { head: 'When', cell: (n) => fmt(n.createdAt) },

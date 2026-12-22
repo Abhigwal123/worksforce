@@ -69,6 +69,15 @@ tbody tr { transition:background .12s; } tbody tr:hover { background:#fbf6f5; } 
 .card b { display:block; font-size:26px; line-height:1.25; margin-top:2px; letter-spacing:-.01em; word-break:break-word; }
 .card.good { --tone:var(--good); } .card.warn { --tone:#d98a0b; } .card.bad { --tone:var(--bad); } .card.info { --tone:var(--info); } .card.violet { --tone:var(--violet); } .card.mute { --tone:#a39a9c; }
 .pager { margin-top:12px; }
+.pager-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:12px; padding:10px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 1px 2px rgb(40 10 14 / .04); }
+.pager-info { display:flex; align-items:center; gap:12px; font-size:12.5px; color:var(--muted); flex-wrap:wrap; }
+.pager-info b { color:var(--text); }
+.pager-size { display:inline-flex; align-items:center; gap:6px; font-size:12px; }
+.pager-size select { padding:4px 8px; font-size:12px; border-radius:7px; }
+.pager-btns { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+.pager-btns button { padding:5px 10px; font-size:12.5px; border-radius:7px; min-width:32px; }
+.pager-page.active { background:linear-gradient(135deg,var(--accent),var(--accent-dark)); border-color:var(--accent-dark); color:#fff; font-weight:700; box-shadow:0 2px 6px rgb(163 29 38 / .28); }
+.pager-gap { padding:0 4px; color:var(--muted); font-size:12px; }
 .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
 .tabs button { border-radius:999px; } .tabs button.active { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); font-weight:600; }
 

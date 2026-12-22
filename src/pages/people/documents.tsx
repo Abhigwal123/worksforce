@@ -12,12 +12,12 @@ type Doc = { id: string; documentTypeName: string; fileName: string; reviewState
 const stateOf = (d: Doc) => d.reviewState ?? (d.verified ? 'VERIFIED' : 'PENDING');
 
 /** Document rows with every HR action. `who` adds the employee column. */
-function DocumentTable<T extends Doc>({ rows, who }: { rows: T[]; who?: (d: T) => string }) {
+function DocumentTable<T extends Doc>({ rows, who, paginate = true }: { rows: T[]; who?: (d: T) => string; paginate?: boolean }) {
   const run = useRun();
   const [replacing, setReplacing] = useState('');
   return (
     <>
-      <Table rows={rows} empty="No documents." columns={[
+      <Table paginate={paginate} rows={rows} empty="No documents." columns={[
         ...(who ? [{ head: 'Employee', cell: who }] : []),
         { head: 'Type', cell: (d) => d.documentTypeName },
         { head: 'File', cell: (d) => <button className="link" onClick={() => download(staffDocumentsApi.filePath(d.id), d.fileName)}>{d.fileName}</button> },
@@ -145,7 +145,7 @@ export function EmployeeDocuments() {
           </div>
           <Load q={q}>{(d) => (
             <>
-              <DocumentTable rows={d.content} who={(x) => `${x.employeeName} (${x.employeeCode})`} />
+              <DocumentTable paginate={false} rows={d.content} who={(x) => `${x.employeeName} (${x.employeeCode})`} />
               <Pager page={page} totalPages={d.totalPages} onPage={setPage} />
             </>
           )}</Load>

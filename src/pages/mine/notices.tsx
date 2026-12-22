@@ -119,7 +119,7 @@ export function Notices() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table<Notice>
+            <Table<Notice> paginate={false}
               rows={d.content}
               empty="No notices."
               columns={[

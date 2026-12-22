@@ -184,7 +184,7 @@ export function ScheduledPage() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No scheduled prices."
               columns={[
@@ -260,7 +260,7 @@ export function ApprovalsPage() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No price changes."
               columns={[

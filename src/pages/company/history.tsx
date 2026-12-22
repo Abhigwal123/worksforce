@@ -43,7 +43,7 @@ function Logins() {
     <Load q={q}>
       {(d) => (
         <>
-          <Table
+          <Table paginate={false}
             rows={d.content}
             columns={[
               { head: 'When', cell: (r) => fmt(r.occurredAt) },
@@ -75,7 +75,7 @@ function Inactive() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               columns={[
                 { head: 'Name', cell: (r) => r.fullName },
@@ -107,7 +107,7 @@ export function Audit() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               columns={[
                 { head: 'When', cell: (r) => fmt(r.occurredAt) },

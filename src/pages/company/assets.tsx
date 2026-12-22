@@ -42,7 +42,7 @@ export function Assets() {
       <Load q={list}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No assets found."
               columns={[

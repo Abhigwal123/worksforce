@@ -286,7 +286,7 @@ function BulkEmployees({ onClose }: { onClose: () => void }) {
       <h3>Past uploads</h3>
       <Load q={history}>{(d) => (
         <>
-          <Table rows={d.content} empty="No uploads yet." columns={[
+          <Table paginate={false} rows={d.content} empty="No uploads yet." columns={[
             { head: 'File', cell: (x) => x.fileName },
             { head: 'By', cell: (x) => <>{x.uploadedByName} {fmt(x.uploadedAt)}</> },
             { head: 'State', cell: (x) => `${nice(x.uploadState)}${x.failureReason ? `: ${x.failureReason}` : ''}` },
@@ -333,7 +333,7 @@ export function Employees() {
       </div>
       <Load q={q}>{(d) => (
         <>
-          <Table rows={d.content} empty="No employees found." columns={[
+          <Table paginate={false} rows={d.content} empty="No employees found." columns={[
             { head: 'Code', cell: (e) => e.employeeCode },
             { head: 'Name', cell: (e) => <button className="link" onClick={() => setOpenId(e.id)}>{e.fullName}</button> },
             { head: 'Designation', cell: (e) => fmt(e.designation) },

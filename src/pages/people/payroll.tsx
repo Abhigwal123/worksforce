@@ -78,7 +78,7 @@ export function Payslips() {
       </div>
       <Load q={q}>{(d) => (
         <>
-          <Table rows={d.content} empty="No payslips." columns={[
+          <Table paginate={false} rows={d.content} empty="No payslips." columns={[
             { head: 'Employee', cell: (s) => `${s.employeeName} (${s.employeeCode})` },
             { head: 'Month', cell: (s) => s.periodMonth.slice(0, 7) },
             { head: 'Net pay', cell: (s) => money(s.netPay) },

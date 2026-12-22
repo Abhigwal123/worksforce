@@ -35,31 +35,127 @@ export function Load<T>({ q, children }: { q: { data: T | undefined; error: unkn
 
 export type Column<T> = { head: string; cell: (row: T) => ReactNode };
 
-export function Table<T>({ rows, columns, empty = 'Nothing here yet.' }: { rows: T[]; columns: Column<T>[]; empty?: string }) {
+const PAGE_SIZES = [10, 15, 25, 50, 100];
+
+function pageNumbers(current: number, total: number): (number | '…')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const pages: (number | '…')[] = [0];
+  const start = Math.max(1, current - 1);
+  const end = Math.min(total - 2, current + 1);
+  if (start > 1) pages.push('…');
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (end < total - 2) pages.push('…');
+  pages.push(total - 1);
+  return pages;
+}
+
+export function Table<T>({
+  rows,
+  columns,
+  empty = 'Nothing here yet.',
+  paginate = true,
+  pageSize: initialSize = 10,
+}: {
+  rows: T[];
+  columns: Column<T>[];
+  empty?: string;
+  paginate?: boolean;
+  pageSize?: number;
+}) {
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(initialSize);
   if (!rows.length) return <p className="muted">{empty}</p>;
+  const activePagination = paginate && rows.length > PAGE_SIZES[0];
+  const totalPages = activePagination ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1;
+  const safePage = Math.min(page, totalPages - 1);
+  const visible = activePagination ? rows.slice(safePage * pageSize, safePage * pageSize + pageSize) : rows;
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>{columns.map((c, i) => <th key={i}>{c.head}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={(r as { id?: string }).id ?? i}>{columns.map((c, j) => <td key={j}>{c.cell(r)}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>{columns.map((c, i) => <th key={i}>{c.head}</th>)}</tr>
+          </thead>
+          <tbody>
+            {visible.map((r, i) => (
+              <tr key={(r as { id?: string }).id ?? `${safePage}-${i}`}>{columns.map((c, j) => <td key={j}>{c.cell(r)}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {activePagination && (
+        <Pager
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={rows.length}
+          pageSize={pageSize}
+          onPageSize={(s) => {
+            setPageSize(s);
+            setPage(0);
+          }}
+          onPage={setPage}
+        />
+      )}
+    </>
   );
 }
 
-export function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
-  if (totalPages <= 1) return null;
+export function Pager({
+  page,
+  totalPages,
+  onPage,
+  totalItems,
+  pageSize,
+  onPageSize,
+}: {
+  page: number;
+  totalPages: number;
+  onPage: (p: number) => void;
+  totalItems?: number;
+  pageSize?: number;
+  onPageSize?: (size: number) => void;
+}) {
+  if (totalPages <= 1 && !onPageSize) return null;
+  const from = totalItems != null && pageSize ? page * pageSize + 1 : null;
+  const to = totalItems != null && pageSize ? Math.min(totalItems, (page + 1) * pageSize) : null;
   return (
-    <div className="row pager">
-      <button disabled={page <= 0} onClick={() => onPage(page - 1)}>Previous</button>
-      <span className="muted">Page {page + 1} of {totalPages}</span>
-      <button disabled={page >= totalPages - 1} onClick={() => onPage(page + 1)}>Next</button>
+    <div className="pager-bar">
+      <div className="pager-info">
+        {from != null && to != null && totalItems != null
+          ? <>Showing <b>{from}–{to}</b> of <b>{totalItems}</b></>
+          : <>Page <b>{page + 1}</b> of <b>{Math.max(1, totalPages)}</b></>}
+        {onPageSize && pageSize && (
+          <label className="pager-size">
+            <span>Rows</span>
+            <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} aria-label="Rows per page">
+              {PAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      {totalPages > 1 && (
+        <div className="pager-btns" role="navigation" aria-label="Pagination">
+          <button type="button" disabled={page <= 0} onClick={() => onPage(0)} aria-label="First page">«</button>
+          <button type="button" disabled={page <= 0} onClick={() => onPage(page - 1)}>Prev</button>
+          {pageNumbers(page, totalPages).map((n, idx) =>
+            n === '…' ? (
+              <span key={`e-${idx}`} className="pager-gap">…</span>
+            ) : (
+              <button
+                key={n}
+                type="button"
+                className={n === page ? 'pager-page active' : 'pager-page'}
+                aria-current={n === page ? 'page' : undefined}
+                onClick={() => onPage(n)}
+              >
+                {n + 1}
+              </button>
+            ),
+          )}
+          <button type="button" disabled={page >= totalPages - 1} onClick={() => onPage(page + 1)}>Next</button>
+          <button type="button" disabled={page >= totalPages - 1} onClick={() => onPage(totalPages - 1)} aria-label="Last page">»</button>
+        </div>
+      )}
     </div>
   );
 }

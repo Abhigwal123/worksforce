@@ -456,7 +456,7 @@ export function Corrections() {
       <Load q={q}>
         {(d) => (
           <>
-            <Table<Correction>
+            <Table<Correction> paginate={false}
               rows={d.content}
               empty={queue ? 'Nothing is waiting on you.' : 'No correction requests.'}
               columns={[

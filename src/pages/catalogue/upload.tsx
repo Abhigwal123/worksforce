@@ -102,7 +102,7 @@ export function BulkUpload({ target, title, onBack }: { target: UploadTarget; ti
       <Load q={history}>
         {(d) => (
           <>
-            <Table
+            <Table paginate={false}
               rows={d.content}
               empty="No uploads yet."
               columns={[
