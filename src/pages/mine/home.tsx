@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { attendanceApi } from '@/api/endpoints/attendance';
@@ -10,7 +10,7 @@ import { hasOwnRecord, isTeamOnly } from '@/constants/permissions';
 import type { PunchResult } from '@/types/attendance';
 import type { NotificationItem } from '@/types/engagementFeed';
 import { fmt, Load, Page, Pager, Table, today, useAction } from '@/ui';
-import { fetchToday, isIn, PunchDialog } from './attendance';
+import { fetchToday, isIn, liveWorkedMinutes, PunchDialog, shiftStatusLabel } from './attendance';
 import { SelfFaceEnrol, useMyEnrolment } from './faceSetup';
 import { Card, duration, hhmm, StatusChip, words } from './shared';
 import { Clock, greeting } from './hero';
@@ -53,36 +53,66 @@ function MyToday() {
   const [punching, setPunching] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const [result, setResult] = useState<PunchResult | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const q = useQuery({ queryKey: ['attendance', 'me', 'today', today()], queryFn: fetchToday });
   const enrol = useMyEnrolment();
   const row = q.data;
   const currentlyIn = isIn(row);
-  const needsFaceAuth = enrol.status === 'not_enrolled';
+  const faceMatchedToday = !!row?.punches?.some((p) => p.matchSimilarity != null);
+  useEffect(() => {
+    if (faceMatchedToday && enrol.status !== 'enrolled') enrol.markEnrolled();
+  }, [faceMatchedToday, enrol]);
+  useEffect(() => {
+    if (!currentlyIn) return;
+    const t = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, [currentlyIn]);
+  const requiredMinutes = row?.requiredMinutes ?? 480;
+  const worked = liveWorkedMinutes(row, nowTick);
+  const pct = Math.min(100, Math.round((worked / Math.max(1, requiredMinutes)) * 100));
+  const fullDayDone = worked >= requiredMinutes;
+  const effectiveFaceStatus = faceMatchedToday || enrol.status === 'enrolled' ? 'enrolled' : enrol.status;
+  const needsFaceAuth = effectiveFaceStatus === 'not_enrolled';
+  const shiftLabel = shiftStatusLabel(row, currentlyIn, worked, requiredMinutes);
   return (
     <>
       <div className="hero">
-        <div>
+        <div className="hero-body">
           <p>{greeting()},</p>
           <h2>{user.fullName}</h2>
-          <p className="muted" style={{ margin: '2px 0 8px' }}>
-            <Clock /> · {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+          <p className="muted" style={{ margin: '2px 0 6px' }}>
+            <Clock /> · {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
           </p>
           <div className="meta">
-            <div><small>Today</small><b>{q.isPending ? '…' : (row ? <StatusChip code={row.dayStatus} /> : 'Not marked')}</b></div>
+            <div>
+              <small>Today</small>
+              <b>{q.isPending ? '…' : shiftLabel}</b>
+            </div>
             <div><small>First in</small><b>{hhmm(row?.firstIn)}</b></div>
-            <div><small>Last out</small><b>{row?.missingOut ? 'Missing' : hhmm(row?.lastOut)}</b></div>
-            <div><small>Worked</small><b>{row ? duration(row.productiveMinutes) : '—'}</b></div>
+            <div><small>Last out</small><b>{currentlyIn ? 'Working…' : (row?.missingOut ? 'Missing' : hhmm(row?.lastOut))}</b></div>
+            <div><small>Worked</small><b>{row ? duration(worked) : '—'}</b></div>
             <div><small>Punches</small><b>{row?.punches?.length ?? 0}</b></div>
             <div>
               <small>Face ID</small>
               <b>
-                {enrol.status === 'loading' ? '…' : enrol.status === 'enrolled' ? <span className="chip good">Verified</span> : enrol.status === 'not_enrolled' ? <span className="chip warn">Not set up</span> : 'Pending server'}
+                {effectiveFaceStatus === 'loading' ? '…' : effectiveFaceStatus === 'enrolled' ? <span className="chip good">Verified</span> : effectiveFaceStatus === 'not_enrolled' ? <span className="chip warn">Not set up</span> : <span className="chip">Ready</span>}
               </b>
             </div>
           </div>
+          {row && (
+            <div className="shift-bar">
+              <div className="shift-bar-head">
+                <span>{fullDayDone ? 'Full day (8h) completed' : `${duration(Math.max(0, requiredMinutes - worked))} left for Full day`}</span>
+                <span>{pct}%</span>
+              </div>
+              <div className="shift-track">
+                <div className={`shift-fill ${fullDayDone ? 'done' : ''}`} style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-          {enrol.status !== 'enrolled' && (
+        <div className="hero-actions">
+          {effectiveFaceStatus !== 'enrolled' && (
             <button
               type="button"
               className={needsFaceAuth ? 'pulse' : undefined}
@@ -105,11 +135,6 @@ function MyToday() {
       {needsFaceAuth && (
         <p className="chip warn" style={{ marginBottom: 14 }}>
           Authenticate your face first to enable daily punch in/out.
-        </p>
-      )}
-      {enrol.status === 'unavailable' && (
-        <p className="muted" style={{ marginBottom: 14 }}>
-          Self face setup is waiting on the backend update (<code>1.6-c7d5cee</code>) on <code>api.vinitmobile.com</code>.
         </p>
       )}
       {result && (

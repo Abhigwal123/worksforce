@@ -108,7 +108,7 @@ function Shell() {
             <Avatar name={user.fullName} />
             <span><b>{user.fullName}</b><small>{user.roleName}</small></span>
           </div>
-          <div className="row">
+          <div className="row top-actions">
             {user.branches.length > 1 && (
               <select aria-label="Working branch" value={auth.workingBranch() ?? ''} onChange={(e) => (auth.setWorkingBranch(e.target.value), location.reload())}>
                 <option value="">All branches</option>
