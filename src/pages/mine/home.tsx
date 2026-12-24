@@ -60,7 +60,7 @@ function MyToday() {
   const currentlyIn = isIn(row);
   const faceMatchedToday = !!row?.punches?.some((p) => p.matchSimilarity != null);
   useEffect(() => {
-    if (faceMatchedToday && enrol.status !== 'enrolled') enrol.markEnrolled();
+    if (faceMatchedToday && enrol.status === 'unavailable') enrol.markEnrolled();
   }, [faceMatchedToday, enrol]);
   useEffect(() => {
     if (!currentlyIn) return;
@@ -71,7 +71,12 @@ function MyToday() {
   const worked = liveWorkedMinutes(row, nowTick);
   const pct = Math.min(100, Math.round((worked / Math.max(1, requiredMinutes)) * 100));
   const fullDayDone = worked >= requiredMinutes;
-  const effectiveFaceStatus = faceMatchedToday || enrol.status === 'enrolled' ? 'enrolled' : enrol.status;
+  // Never override an authoritative `not_enrolled` response from GET /attendance/enrol/me
+  // (e.g. after HR/admin resets a user's face mid-day).
+  const effectiveFaceStatus =
+    enrol.status === 'not_enrolled'
+      ? 'not_enrolled'
+      : (enrol.status === 'enrolled' || (enrol.status === 'unavailable' && faceMatchedToday) ? 'enrolled' : enrol.status);
   const needsFaceAuth = effectiveFaceStatus === 'not_enrolled';
   const shiftLabel = shiftStatusLabel(row, currentlyIn, worked, requiredMinutes);
   return (

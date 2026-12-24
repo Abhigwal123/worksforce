@@ -272,14 +272,18 @@ export function MyAttendance() {
   const currentlyInNow = isIn(rowNow);
   const faceMatchedToday = !!rowNow?.punches?.some((p) => p.matchSimilarity != null);
   useEffect(() => {
-    if (faceMatchedToday && enrol.status !== 'enrolled') enrol.markEnrolled();
+    if (faceMatchedToday && enrol.status === 'unavailable') enrol.markEnrolled();
   }, [faceMatchedToday, enrol]);
   useEffect(() => {
     if (!currentlyInNow) return;
     const t = window.setInterval(() => setNowTick(Date.now()), 30_000);
     return () => window.clearInterval(t);
   }, [currentlyInNow]);
-  const effectiveFaceStatus = faceMatchedToday || enrol.status === 'enrolled' ? 'enrolled' : enrol.status;
+  // Never override an authoritative `not_enrolled` response from GET /attendance/enrol/me.
+  const effectiveFaceStatus =
+    enrol.status === 'not_enrolled'
+      ? 'not_enrolled'
+      : (enrol.status === 'enrolled' || (enrol.status === 'unavailable' && faceMatchedToday) ? 'enrolled' : enrol.status);
   const needsFaceAuth = effectiveFaceStatus === 'not_enrolled';
 
   return (
